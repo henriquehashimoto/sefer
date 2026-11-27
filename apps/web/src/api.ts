@@ -246,3 +246,8 @@ export const createCalendarEvent = (input: EventInput) =>
     method: 'POST',
     body: JSON.stringify(input),
   });
+export const updateCalendarEvent = (id: string, input: EventInput) =>
+  request<{ event: CalendarEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });

@@ -140,6 +140,12 @@ export function EventModal({
           />
         </label>
 
+        {draft.recurring && (
+          <p className="text-xs text-muted">
+            Evento recorrente: as alterações valem só para esta ocorrência.
+          </p>
+        )}
+
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}

@@ -208,3 +208,89 @@ test('falha de escrita com o Google fora do ar devolve erro claro', async () => 
   );
   expect(res).toEqual({ status: 503, body: { error: 'google_unavailable' } });
 });
+
+const patch = (body: unknown) => ({ method: 'PATCH', body: JSON.stringify(body) });
+
+test('edita título, descrição e horário de um evento', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const res = await json(
+    '/api/calendar/events/reuniao',
+    patch({
+      calendarId: WORK_CALENDAR,
+      title: 'Reunião de equipe (remarcada)',
+      description: 'Nova pauta',
+      allDay: false,
+      start: '2026-11-28T09:00:00-03:00',
+      end: '2026-11-28T10:30:00-03:00',
+    }),
+  );
+  expect(res.status).toBe(200);
+  expect(res.body.event).toMatchObject({
+    id: 'reuniao',
+    title: 'Reunião de equipe (remarcada)',
+    description: 'Nova pauta',
+    start: '2026-11-28T09:00:00-03:00',
+    end: '2026-11-28T10:30:00-03:00',
+  });
+  expect(google.state.events.get(WORK_CALENDAR)?.[0]).toMatchObject({
+    summary: 'Reunião de equipe (remarcada)',
+    start: { dateTime: '2026-11-28T09:00:00-03:00' },
+  });
+});
+
+test('converte evento com horário em dia inteiro', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const res = await json(
+    '/api/calendar/events/reuniao',
+    patch({
+      calendarId: WORK_CALENDAR,
+      title: 'Reunião de equipe',
+      allDay: true,
+      start: '2026-11-28',
+      end: '2026-11-29',
+    }),
+  );
+  expect(res.body.event).toMatchObject({ allDay: true, start: '2026-11-28', end: '2026-11-29' });
+  expect(google.state.events.get(WORK_CALENDAR)?.[0]?.start).toEqual({ date: '2026-11-28' });
+});
+
+test('editar uma ocorrência recorrente muda só aquela ocorrência', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const instances = () =>
+    google.state.events.get(FAKE_EMAIL)?.filter((e) => e.recurringEventId === 'academia') ?? [];
+  const [first, ...others] = instances();
+  const before = structuredClone(others);
+  const res = await json(
+    `/api/calendar/events/${first?.id}`,
+    patch({
+      calendarId: FAKE_EMAIL,
+      title: 'Academia (cedo)',
+      allDay: false,
+      start: '2026-11-27T06:00:00Z',
+      end: '2026-11-27T07:00:00Z',
+    }),
+  );
+  expect(res.body.event).toMatchObject({ title: 'Academia (cedo)', recurring: true });
+  expect(instances().slice(1)).toEqual(before);
+});
+
+test('valida a edição e repassa a recusa do Google', async () => {
+  const { json, connect } = await googleClient();
+  await connect();
+  const body = {
+    calendarId: WORK_CALENDAR,
+    title: 'X',
+    allDay: false,
+    start: '2026-11-28T09:00:00-03:00',
+    end: '2026-11-28T08:00:00-03:00',
+  };
+  expect((await json('/api/calendar/events/reuniao', patch(body))).status).toBe(400);
+  const missing = await json(
+    '/api/calendar/events/nao-existe',
+    patch({ ...body, end: '2026-11-28T10:00:00-03:00' }),
+  );
+  expect(missing).toMatchObject({ status: 502, body: { error: 'google_error', status: 404 } });
+});

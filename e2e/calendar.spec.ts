@@ -20,6 +20,9 @@ async function openConnectedCalendar(page: Page) {
   await expect(page.getByText('Conectado como eu@example.com')).toBeVisible();
 }
 
+// Alta o bastante para a grade de horários (a partir das 06:00) caber sem rolar ao arrastar.
+test.use({ viewport: { width: 1280, height: 1100 } });
+
 test.beforeEach(async ({ request }) => {
   await request.post(`${E2E_GOOGLE_URL}/__control`, { data: { reset: true, mode: 'ok' } });
 });
@@ -137,4 +140,73 @@ test('cria eventos clicando num dia e arrastando um intervalo de horário', asyn
   await page.getByRole('button', { name: 'Calendário' }).click();
   await expect(calendar.getByText('Aniversário da Ana')).toBeVisible();
   await expect(calendar.getByText('Revisão de código')).toBeVisible();
+});
+
+test('move, redimensiona e edita um evento; se o Google recusar, desfaz', async ({
+  page,
+  request,
+}) => {
+  await openConnectedCalendar(page);
+  const calendar = page.getByTestId('calendar');
+  await page.getByRole('button', { name: 'Dia', exact: true }).click();
+  const today = isoDay(0);
+  const meeting = calendar.locator('.fc-timegrid-event:not(.fc-event-mirror)', {
+    hasText: 'Reunião de equipe',
+  });
+  const slot = async (time: string) => {
+    const box = await calendar.locator(`.fc-timegrid-slot-lane[data-time="${time}"]`).boundingBox();
+    if (!box) throw new Error(`slot ${time} ausente`);
+    return box;
+  };
+  const dragTo = async (from: { x: number; y: number }, toY: number) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, toY, { steps: 10 });
+    await page.mouse.up();
+  };
+  const expectTimes = async (start: string, end: string) => {
+    await meeting.click();
+    const dialog = page.getByRole('dialog', { name: 'Editar evento' });
+    await expect(dialog.getByLabel('Início')).toHaveValue(`${today}T${start}`);
+    await expect(dialog.getByLabel('Fim')).toHaveValue(`${today}T${end}`);
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  };
+
+  // Mover 10:00 → 13:00.
+  const box = await meeting.boundingBox();
+  if (!box) throw new Error('evento ausente');
+  await dragTo({ x: box.x + box.width / 2, y: box.y + 4 }, (await slot('13:00:00')).y + 4);
+  await expectTimes('13:00', '14:00');
+
+  // Redimensionar o fim para 15:00.
+  await meeting.hover();
+  const resizer = await meeting.locator('.fc-event-resizer-end').boundingBox();
+  if (!resizer) throw new Error('alça de redimensionar ausente');
+  const lane = await slot('14:30:00');
+  await dragTo(
+    { x: resizer.x + resizer.width / 2, y: resizer.y + resizer.height / 2 },
+    lane.y + lane.height - 2,
+  );
+  await expectTimes('13:00', '15:00');
+
+  // Editar pelo modal.
+  await meeting.click();
+  const dialog = page.getByRole('dialog', { name: 'Editar evento' });
+  await dialog.getByLabel('Título').fill('Reunião de equipe (remarcada)');
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await expect(calendar.getByText('Reunião de equipe (remarcada)')).toBeVisible();
+
+  // Google fora do ar: o evento volta para onde estava.
+  await page.getByRole('button', { name: 'Dia', exact: true }).click();
+  await request.post(`${E2E_GOOGLE_URL}/__control`, { data: { mode: 'down' } });
+  const moved = await meeting.boundingBox();
+  if (!moved) throw new Error('evento ausente');
+  await dragTo({ x: moved.x + moved.width / 2, y: moved.y + 4 }, (await slot('17:00:00')).y + 4);
+  await expect(page.getByRole('alert')).toHaveText(
+    'O Google não respondeu. Tente de novo em instantes.',
+  );
+  await expectTimes('13:00', '15:00');
 });

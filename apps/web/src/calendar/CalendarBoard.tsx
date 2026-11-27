@@ -1,6 +1,14 @@
-import type { DateSelectArg, DatesSetArg, EventInput as FcEventInput } from '@fullcalendar/core';
+import type {
+  DateSelectArg,
+  DatesSetArg,
+  EventApi,
+  EventClickArg,
+  EventDropArg,
+  EventInput as FcEventInput,
+} from '@fullcalendar/core';
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
 import dayGridPlugin from '@fullcalendar/daygrid';
+import type { EventResizeDoneArg } from '@fullcalendar/interaction';
 import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -13,8 +21,9 @@ import {
   type EventInput,
   fetchCalendarEvents,
   fetchCalendars,
+  updateCalendarEvent,
 } from '../api.ts';
-import { draftFromSelection, type EventDraft } from './draft.ts';
+import { draftFromEvent, draftFromSelection, type EventDraft, rangeToInput } from './draft.ts';
 import { EventModal } from './EventModal.tsx';
 
 type Range = { from: string; to: string };
@@ -26,7 +35,7 @@ export function CalendarBoard({
 }: {
   hiddenCalendars: string[];
   onHiddenCalendarsChange: (hidden: string[]) => void;
-  onGoogleError: (err: unknown) => void;
+  onGoogleError: (err: unknown, fallback?: string) => void;
 }) {
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -37,7 +46,7 @@ export function CalendarBoard({
   useEffect(() => {
     fetchCalendars()
       .then((res) => setCalendars(res.calendars))
-      .catch(onGoogleError);
+      .catch((err: unknown) => onGoogleError(err));
   }, [onGoogleError]);
 
   useEffect(() => {
@@ -99,10 +108,37 @@ export function CalendarBoard({
 
   async function handleSave(input: EventInput) {
     try {
-      upsert((await createCalendarEvent(input)).event);
+      const saved = draft?.id
+        ? await updateCalendarEvent(draft.id, input)
+        : await createCalendarEvent(input);
+      upsert(saved.event);
       setDraft(null);
     } catch (err) {
       throw writeError(err, 'Não foi possível salvar o evento.');
+    }
+  }
+
+  const sourceEvent = (fc: EventApi) => fc.extendedProps.event as CalendarEvent;
+
+  const handleEventClick = (arg: EventClickArg) => setDraft(draftFromEvent(sourceEvent(arg.event)));
+
+  /** Arrastar ou redimensionar: salva no Google e desfaz na grade se ele recusar. */
+  async function handleMove(arg: EventDropArg | EventResizeDoneArg) {
+    const original = sourceEvent(arg.event);
+    const { start, end, allDay } = arg.event;
+    if (!start || !end) return arg.revert();
+    try {
+      const { event } = await updateCalendarEvent(original.id, {
+        calendarId: original.calendarId,
+        title: original.title,
+        description: original.description,
+        allDay,
+        ...rangeToInput(start, end, allDay),
+      });
+      upsert(event);
+    } catch (err) {
+      arg.revert();
+      onGoogleError(err, 'Não foi possível mover o evento.');
     }
   }
 
@@ -161,6 +197,11 @@ export function CalendarBoard({
           datesSet={handleDatesSet}
           selectable
           select={handleSelect}
+          editable
+          forceEventDuration
+          eventClick={handleEventClick}
+          eventDrop={(arg) => void handleMove(arg)}
+          eventResize={(arg) => void handleMove(arg)}
         />
       </div>
       {draft && (

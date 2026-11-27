@@ -184,6 +184,22 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
     }
   });
 
+  app.patch('/api/calendar/events/:id', async (c) => {
+    const body = EventBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'invalid_request' }, 400);
+    const { calendarId } = body.data;
+    try {
+      // Com singleEvents, o id de uma ocorrência recorrente afeta só aquela ocorrência.
+      const updated = await google.api<GEvent>(
+        `/calendars/${enc(calendarId)}/events/${enc(c.req.param('id'))}`,
+        { method: 'PATCH', body: JSON.stringify(toGoogleEvent(body.data, true)) },
+      );
+      return c.json({ event: toEvent(calendarId, updated) });
+    } catch (err) {
+      return handleGoogleError(c, err);
+    }
+  });
+
   app.get('/api/calendar/events', async (c) => {
     const window = WindowQuery.safeParse(c.req.query());
     if (!window.success) return c.json({ error: 'invalid_request' }, 400);

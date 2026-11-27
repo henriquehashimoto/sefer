@@ -42,10 +42,13 @@ export function CalendarView({
   useEffect(loadStatus, [loadStatus]);
 
   const [needsReconnect, setNeedsReconnect] = useState(false);
-  const handleGoogleError = useCallback((err: unknown) => {
-    if (err instanceof ApiError && err.code === 'google_reauth_required') setNeedsReconnect(true);
-    else setError(googleErrorMessage(err, 'Não foi possível carregar o Google Agenda.'));
-  }, []);
+  const handleGoogleError = useCallback(
+    (err: unknown, fallback = 'Não foi possível carregar o Google Agenda.') => {
+      if (err instanceof ApiError && err.code === 'google_reauth_required') setNeedsReconnect(true);
+      else setError(googleErrorMessage(err, fallback));
+    },
+    [],
+  );
 
   async function handleDisconnect() {
     try {
