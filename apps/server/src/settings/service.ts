@@ -3,34 +3,74 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { InvalidPathError } from '../vault/paths.ts';
+import { InvalidPathError, NotFoundError } from '../vault/paths.ts';
+
+export class PayloadTooLargeError extends Error {
+  constructor(message = 'arquivo CSS excede o limite permitido') {
+    super(message);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+export const MAX_CSS_BYTES = 512 * 1024;
 
 export const ColorSchemeSchema = z.enum(['system', 'light', 'dark']);
 export type ColorScheme = z.infer<typeof ColorSchemeSchema>;
 
 export const VaultSettingsSchema = z.object({
   colorScheme: ColorSchemeSchema.default('system'),
+  theme: z.string().min(1).max(80).nullable().default(null),
 });
 
 export const VaultSettingsPatchSchema = z.object({
   colorScheme: ColorSchemeSchema.optional(),
+  theme: z.string().min(1).max(80).nullable().optional(),
 });
 
 export type VaultSettings = z.infer<typeof VaultSettingsSchema>;
 export type VaultSettingsPatch = z.infer<typeof VaultSettingsPatchSchema>;
 
+export type CssAsset = {
+  name: string;
+  filename: string;
+};
+
+export type CssAssetKind = 'themes' | 'snippets';
+
 export const DEFAULT_VAULT_SETTINGS: VaultSettings = {
   colorScheme: 'system',
+  theme: null,
 };
 
 const SEFER_DIR = '.sefer';
+const CSS_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,79}$/;
+const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+
+export function normalizeCssAssetName(rawName: string): CssAsset {
+  const trimmed = rawName.trim();
+  const withoutExt = trimmed.toLowerCase().endsWith('.css') ? trimmed.slice(0, -4) : trimmed;
+  if (
+    !withoutExt ||
+    withoutExt.includes('..') ||
+    withoutExt.includes('/') ||
+    withoutExt.includes('\\') ||
+    withoutExt.includes('\0') ||
+    !CSS_NAME_RE.test(withoutExt)
+  ) {
+    throw new InvalidPathError('nome de arquivo CSS inválido');
+  }
+  return { name: withoutExt, filename: `${withoutExt}.css` };
+}
 
 export function resolveSeferPath(vaultDir: string, ...segments: string[]): string {
   for (const seg of segments) {
@@ -58,7 +98,6 @@ export function resolveSeferPath(vaultDir: string, ...segments: string[]): strin
     const realVault = realpathSync(resolvedVault);
     const allowedRoot = path.join(realVault, SEFER_DIR);
 
-    // Check every existing path component from .sefer down to full (including dangling symlinks).
     const parts = [SEFER_DIR, ...segments];
     let current = resolvedVault;
     for (const part of parts) {
@@ -111,10 +150,83 @@ export function readSettings(vaultDir: string): VaultSettings {
 export function updateSettings(vaultDir: string, patch: VaultSettingsPatch): VaultSettings {
   const filePath = resolveSeferPath(vaultDir, 'settings.json');
   const current = readSettings(vaultDir);
+  const nextTheme =
+    patch.theme === undefined
+      ? current.theme
+      : patch.theme === null
+        ? null
+        : normalizeCssAssetName(patch.theme).name;
+
   const merged = VaultSettingsSchema.parse({
     ...current,
     ...(patch.colorScheme !== undefined ? { colorScheme: patch.colorScheme } : {}),
+    theme: nextTheme,
   });
   writeAtomicFile(filePath, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;
+}
+
+export function listCssAssets(vaultDir: string, kind: CssAssetKind): CssAsset[] {
+  const dir = resolveSeferPath(vaultDir, kind);
+  if (!existsSync(dir)) return [];
+
+  const assets: CssAsset[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || !entry.name.toLowerCase().endsWith('.css')) continue;
+    try {
+      const normalized = normalizeCssAssetName(entry.name);
+      const abs = resolveSeferPath(vaultDir, kind, normalized.filename);
+      if (!statSync(abs).isFile()) continue;
+      assets.push(normalized);
+    } catch {
+      // Ignora entradas inválidas ou symlinks fora do vault
+    }
+  }
+
+  assets.sort((a, b) => COLLATOR.compare(a.name, b.name));
+  return assets;
+}
+
+export function readCssAsset(vaultDir: string, kind: CssAssetKind, rawName: string): string {
+  const { filename } = normalizeCssAssetName(rawName);
+  const filePath = resolveSeferPath(vaultDir, kind, filename);
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+    throw new NotFoundError('arquivo CSS não encontrado');
+  }
+  const size = statSync(filePath).size;
+  if (size > MAX_CSS_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+  return readFileSync(filePath, 'utf8');
+}
+
+export function writeCssAsset(
+  vaultDir: string,
+  kind: CssAssetKind,
+  rawName: string,
+  css: string,
+): CssAsset {
+  const asset = normalizeCssAssetName(rawName);
+  if (Buffer.byteLength(css, 'utf8') > MAX_CSS_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+  const filePath = resolveSeferPath(vaultDir, kind, asset.filename);
+  writeAtomicFile(filePath, css);
+  return asset;
+}
+
+export function deleteCssAsset(vaultDir: string, kind: CssAssetKind, rawName: string): void {
+  const { name, filename } = normalizeCssAssetName(rawName);
+  const filePath = resolveSeferPath(vaultDir, kind, filename);
+  if (!existsSync(filePath)) {
+    throw new NotFoundError('arquivo CSS não encontrado');
+  }
+  unlinkSync(filePath);
+
+  if (kind === 'themes') {
+    const settings = readSettings(vaultDir);
+    if (settings.theme === name) {
+      updateSettings(vaultDir, { theme: null });
+    }
+  }
 }

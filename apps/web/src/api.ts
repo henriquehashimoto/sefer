@@ -71,6 +71,12 @@ export type ColorScheme = 'system' | 'light' | 'dark';
 
 export type VaultSettings = {
   colorScheme: ColorScheme;
+  theme: string | null;
+};
+
+export type CssAsset = {
+  name: string;
+  filename: string;
 };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -157,4 +163,25 @@ export const updateSettings = (patch: Partial<VaultSettings>) =>
   request<{ settings: VaultSettings }>('/api/settings', {
     method: 'PUT',
     body: JSON.stringify(patch),
+  });
+
+export const fetchThemes = () => request<{ themes: CssAsset[] }>('/api/themes');
+
+export async function fetchThemeCss(name: string): Promise<string> {
+  const res = await fetch(`/api/themes/${encodeURIComponent(name)}`);
+  if (!res.ok) {
+    throw new ApiError(res.status, res.status === 404 ? 'not_found' : 'unknown');
+  }
+  return res.text();
+}
+
+export const saveTheme = (name: string, css: string) =>
+  request<{ theme: CssAsset }>(`/api/themes/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ css }),
+  });
+
+export const deleteTheme = (name: string) =>
+  request<{ ok: true }>(`/api/themes/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
   });

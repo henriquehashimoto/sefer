@@ -38,6 +38,7 @@ test('GET /api/settings requires auth and returns default settings when file is 
   expect(await res.json()).toEqual({
     settings: {
       colorScheme: 'system',
+      theme: null,
     },
   });
   expect(existsSync(path.join(vaultDir, '.sefer', 'settings.json'))).toBe(false);
@@ -60,6 +61,7 @@ test('PUT /api/settings validates input, writes .sefer/settings.json atomically,
   expect(await updated.json()).toEqual({
     settings: {
       colorScheme: 'dark',
+      theme: null,
     },
   });
 
@@ -70,6 +72,7 @@ test('PUT /api/settings validates input, writes .sefer/settings.json atomically,
   expect(await reloaded.json()).toEqual({
     settings: {
       colorScheme: 'dark',
+      theme: null,
     },
   });
 
@@ -91,6 +94,7 @@ test('GET /api/settings falls back to defaults when settings.json is corrupted',
   expect(await res.json()).toEqual({
     settings: {
       colorScheme: 'system',
+      theme: null,
     },
   });
 });
@@ -108,4 +112,95 @@ test('settings endpoints reject .sefer symlinks escaping the vault', async () =>
     body: JSON.stringify({ colorScheme: 'light' }),
   });
   expect(putRes.status).toBe(400);
+});
+
+test('custom themes API lists, saves, serves text/css with nosniff, and deletes themes', async () => {
+  const { req, vaultDir } = await authClient();
+
+  const initialList = await req('/api/themes');
+  expect(initialList.status).toBe(200);
+  expect(await initialList.json()).toEqual({ themes: [] });
+
+  const css = '.theme-light { --background-primary: #eef4ec; }';
+  const putRes = await req('/api/themes/floresta', {
+    method: 'PUT',
+    body: JSON.stringify({ css }),
+  });
+  expect(putRes.status).toBe(200);
+  expect(await putRes.json()).toEqual({ theme: { name: 'floresta', filename: 'floresta.css' } });
+  expect(readFileSync(path.join(vaultDir, '.sefer', 'themes', 'floresta.css'), 'utf8')).toBe(css);
+
+  const listRes = await req('/api/themes');
+  expect(await listRes.json()).toEqual({
+    themes: [{ name: 'floresta', filename: 'floresta.css' }],
+  });
+
+  const getCss = await req('/api/themes/floresta');
+  expect(getCss.status).toBe(200);
+  expect(getCss.headers.get('content-type')).toContain('text/css');
+  expect(getCss.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(await getCss.text()).toBe(css);
+
+  // Select theme in settings, then delete it -> active theme resets to null
+  const setTheme = await req('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ theme: 'floresta' }),
+  });
+  expect(setTheme.status).toBe(200);
+  expect(((await setTheme.json()) as { settings: { theme: string | null } }).settings.theme).toBe(
+    'floresta',
+  );
+
+  const delRes = await req('/api/themes/floresta', { method: 'DELETE' });
+  expect(delRes.status).toBe(200);
+
+  const afterDel = await req('/api/settings');
+  expect(((await afterDel.json()) as { settings: { theme: string | null } }).settings.theme).toBe(
+    null,
+  );
+
+  const missing = await req('/api/themes/floresta');
+  expect(missing.status).toBe(404);
+});
+
+test('custom themes API rejects invalid names, oversized payloads, and symlink escapes', async () => {
+  const { req, vaultDir } = await authClient();
+
+  expect(
+    (
+      await req('/api/themes/..%2Fevil', {
+        method: 'PUT',
+        body: JSON.stringify({ css: 'body {}' }),
+      })
+    ).status,
+  ).toBe(400);
+
+  expect(
+    (
+      await req('/api/themes/.hidden', {
+        method: 'PUT',
+        body: JSON.stringify({ css: 'body {}' }),
+      })
+    ).status,
+  ).toBe(400);
+
+  const tooBig = 'a'.repeat(600 * 1024);
+  expect(
+    (
+      await req('/api/themes/huge', {
+        method: 'PUT',
+        body: JSON.stringify({ css: tooBig }),
+      })
+    ).status,
+  ).toBe(413);
+
+  const outsideDir = mkdtempSync(path.join(tmpdir(), 'sefer-outside-theme-'));
+  writeFileSync(path.join(outsideDir, 'secret.css'), 'body { color: red; }', 'utf8');
+  mkdirSync(path.join(vaultDir, '.sefer', 'themes'), { recursive: true });
+  symlinkSync(
+    path.join(outsideDir, 'secret.css'),
+    path.join(vaultDir, '.sefer', 'themes', 'escape.css'),
+  );
+
+  expect((await req('/api/themes/escape')).status).toBe(400);
 });

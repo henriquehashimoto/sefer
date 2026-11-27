@@ -34,4 +34,16 @@ test('alternar modo claro/escuro nas configurações atualiza classes CSS e pers
   await page.getByRole('button', { name: 'Claro' }).click();
   await expect(page.locator('html')).toHaveClass(/theme-light/);
   await expect(page.locator('html')).toHaveCSS('--background-primary', '#fbf9f4');
+
+  // #7: Selecionar tema customizado da fixture (.sefer/themes/floresta.css), persistir e voltar ao padrão
+  await page.getByRole('button', { name: 'floresta', exact: true }).click();
+  await expect(page.locator('html')).toHaveCSS('--background-primary', '#f2f6f1');
+  await expect(page.locator('html')).toHaveCSS('--interactive-accent', '#2d6a4f');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveCSS('--background-primary', '#f2f6f1');
+
+  await page.getByRole('button', { name: 'Configurações' }).click();
+  await page.getByRole('button', { name: 'Sefer (Padrão)' }).click();
+  await expect(page.locator('html')).toHaveCSS('--background-primary', '#fbf9f4');
 });

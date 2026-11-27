@@ -18,18 +18,23 @@ import {
   ApiError,
   type Backlink,
   type ColorScheme,
+  type CssAsset,
   createFolder,
   deleteNote,
+  deleteTheme,
   fetchBacklinks,
   fetchNote,
   fetchNotes,
   fetchSettings,
   fetchTags,
+  fetchThemeCss,
+  fetchThemes,
   fetchTree,
   logout,
   type NoteSummary,
   renameNote,
   saveNote,
+  saveTheme,
   type TagCount,
   type TreeNode,
   updateSettings,
@@ -43,7 +48,7 @@ import { SearchPanel } from './components/SearchPanel.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
 import { GlobalGraphView } from './graph/GlobalGraphView.tsx';
-import { applyColorScheme, watchSystemColorScheme } from './theme/manager.ts';
+import { applyColorScheme, applyThemeCss, watchSystemColorScheme } from './theme/manager.ts';
 
 type LeftTab = 'files' | 'search';
 type MainView = 'notes' | 'graph' | 'calendar';
@@ -100,7 +105,8 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   const [livePreview, setLivePreview] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settings, setSettings] = useState<VaultSettings>({ colorScheme: 'system' });
+  const [settings, setSettings] = useState<VaultSettings>({ colorScheme: 'system', theme: null });
+  const [themes, setThemes] = useState<CssAsset[]>([]);
 
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
@@ -132,8 +138,11 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   useEffect(() => {
-    fetchSettings()
-      .then((res) => setSettings(res.settings))
+    Promise.all([fetchSettings(), fetchThemes()])
+      .then(([settingsRes, themesRes]) => {
+        setSettings(settingsRes.settings);
+        setThemes(themesRes.themes);
+      })
       .catch(() => {});
   }, []);
 
@@ -145,6 +154,24 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     });
   }, [settings.colorScheme]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!settings.theme) {
+      applyThemeCss(null);
+      return;
+    }
+    fetchThemeCss(settings.theme)
+      .then((css) => {
+        if (!cancelled) applyThemeCss(css);
+      })
+      .catch(() => {
+        if (!cancelled) applyThemeCss(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.theme]);
+
   const handleChangeColorScheme = useCallback(
     async (colorScheme: ColorScheme) => {
       setSettings((prev) => ({ ...prev, colorScheme }));
@@ -153,6 +180,55 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         setSettings(res.settings);
       } catch {
         showToast('Não foi possível salvar a aparência.');
+      }
+    },
+    [showToast],
+  );
+
+  const handleSelectTheme = useCallback(
+    async (theme: string | null) => {
+      setSettings((prev) => ({ ...prev, theme }));
+      try {
+        const res = await updateSettings({ theme });
+        setSettings(res.settings);
+      } catch {
+        showToast('Não foi possível alterar o tema.');
+      }
+    },
+    [showToast],
+  );
+
+  const handleUploadTheme = useCallback(
+    async (name: string, css: string) => {
+      try {
+        const saved = await saveTheme(name, css);
+        const list = await fetchThemes();
+        setThemes(list.themes);
+        const res = await updateSettings({ theme: saved.theme.name });
+        setSettings(res.settings);
+        applyThemeCss(css);
+        showToast(`Tema "${saved.theme.name}" importado.`);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 413) {
+          showToast('Arquivo de tema excede o limite de 512 KB.');
+        } else {
+          showToast('Não foi possível importar o tema.');
+        }
+      }
+    },
+    [showToast],
+  );
+
+  const handleDeleteTheme = useCallback(
+    async (name: string) => {
+      try {
+        await deleteTheme(name);
+        const [list, settingsRes] = await Promise.all([fetchThemes(), fetchSettings()]);
+        setThemes(list.themes);
+        setSettings(settingsRes.settings);
+        showToast(`Tema "${name}" excluído.`);
+      } catch {
+        showToast('Não foi possível excluir o tema.');
       }
     },
     [showToast],
@@ -705,7 +781,12 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       <SettingsModal
         open={settingsOpen}
         colorScheme={settings.colorScheme}
+        activeTheme={settings.theme}
+        themes={themes}
         onChangeColorScheme={(mode) => void handleChangeColorScheme(mode)}
+        onSelectTheme={(name) => void handleSelectTheme(name)}
+        onUploadTheme={(name, css) => void handleUploadTheme(name, css)}
+        onDeleteTheme={(name) => void handleDeleteTheme(name)}
         onClose={() => setSettingsOpen(false)}
       />
 

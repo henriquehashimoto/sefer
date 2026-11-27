@@ -1,6 +1,7 @@
 import type { ColorScheme } from '../api.ts';
 
 export const THEME_CHANGE_EVENT = 'sefer:theme-change';
+export const THEME_STYLE_ID = 'sefer-custom-theme';
 
 export function getSystemPrefersDark(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -39,6 +40,30 @@ export function applyColorScheme(
 
   notifyThemeChange();
   return resolved;
+}
+
+export function applyThemeCss(css: string | null): void {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById(THEME_STYLE_ID);
+  if (css === null) {
+    existing?.remove();
+    notifyThemeChange();
+    return;
+  }
+
+  let el = existing as HTMLStyleElement | null;
+  if (!el) {
+    el = document.createElement('style');
+    el.id = THEME_STYLE_ID;
+    const firstSnippet = document.head.querySelector('style[data-sefer-snippet]');
+    if (firstSnippet) {
+      document.head.insertBefore(el, firstSnippet);
+    } else {
+      document.head.appendChild(el);
+    }
+  }
+  el.textContent = css;
+  notifyThemeChange();
 }
 
 export function watchSystemColorScheme(onChange: (prefersDark: boolean) => void): () => void {
