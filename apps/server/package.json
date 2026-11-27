@@ -9,6 +9,8 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@node-rs/argon2": "^2.2.2",
+    "@sefer/markdown": "workspace:*",
+    "chokidar": "^6.0.0",
     "hono": "^4.13.23",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7"
