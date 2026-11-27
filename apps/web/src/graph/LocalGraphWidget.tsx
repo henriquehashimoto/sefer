@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Waypoints } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchGraph, type GraphData, type GraphNode } from '../api.ts';
+import { openGraphNode } from './filter.ts';
 import { GraphCanvas } from './GraphCanvas.tsx';
 
 type LocalGraphWidgetProps = {
@@ -22,8 +23,9 @@ export function LocalGraphWidget({
   const [depth, setDepth] = useState<1 | 2 | 3>(1);
   const [data, setData] = useState<GraphData>({ nodes: [], edges: [] });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision força recarga quando o índice de notas muda
   useEffect(() => {
-    if (revision < 0 || !activePath || !open) {
+    if (!activePath || !open) {
       setData({ nodes: [], edges: [] });
       return;
     }
@@ -43,11 +45,7 @@ export function LocalGraphWidget({
   const handleSelectNode = useCallback(
     (node: GraphNode) => {
       if (node.id === activePath) return;
-      if (node.exists && node.path) {
-        onSelectNote(node.path);
-      } else {
-        onCreateNote(node.label);
-      }
+      openGraphNode(node, onSelectNote, onCreateNote);
     },
     [activePath, onCreateNote, onSelectNote],
   );

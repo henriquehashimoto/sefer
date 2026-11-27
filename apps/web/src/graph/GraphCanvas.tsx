@@ -83,7 +83,7 @@ export function GraphCanvas({
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: themeTick e getNodeColor atualizam as cores do canvas
+  // biome-ignore lint/correctness/useExhaustiveDependencies: themeTick recria o canvas ao alternar tema claro/escuro
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -107,17 +107,17 @@ export function GraphCanvas({
       const angle = (2 * Math.PI * idx) / Math.max(1, count);
       const folderOffset = (hashString(node.folder || 'root') % 17) * 0.15;
       const radius = isFocused ? 0 : 8 + (idx % 5) * 2.5 + folderOffset;
-      const color = isFocused
-        ? palette.nodeAccent
-        : (getNodeColorRef.current?.(node, palette) ??
-          (node.exists ? palette.nodeDefault : palette.nodeUnresolved));
 
       graph.addNode(node.id, {
         label: node.label,
         x: isFocused ? 0 : Math.cos(angle) * radius,
         y: isFocused ? 0 : Math.sin(angle) * radius,
         size: nodeRadius(node.degree, isFocused, compact),
-        color,
+        color: isFocused
+          ? palette.nodeAccent
+          : node.exists
+            ? palette.nodeDefault
+            : palette.nodeUnresolved,
       });
     });
 
@@ -164,8 +164,15 @@ export function GraphCanvas({
         },
         nodeReducer: (key, display) => {
           const meta = nodeMeta.get(key);
+          const resolvedColor =
+            key === focusedNodeId
+              ? palette.nodeAccent
+              : meta && getNodeColorRef.current
+                ? getNodeColorRef.current(meta, palette)
+                : display.color;
           const next = {
             ...display,
+            color: resolvedColor,
             labelColor: palette.labelColor,
             labelSize: compact ? 11 : 12,
             backdropColor: palette.labelBg,
@@ -250,7 +257,13 @@ export function GraphCanvas({
       sigma.kill();
       if (sigmaRef.current === sigma) sigmaRef.current = null;
     };
-  }, [data, focusedNodeId, compact, themeTick, getNodeColor]);
+  }, [data, focusedNodeId, compact, themeTick]);
+
+  // Recolore os nós ao editar grupos sem destruir o layout nem a câmera
+  // biome-ignore lint/correctness/useExhaustiveDependencies: getNodeColor é lido via ref no nodeReducer
+  useEffect(() => {
+    sigmaRef.current?.refresh({ skipIndexation: true });
+  }, [getNodeColor]);
 
   function zoomIn() {
     void sigmaRef.current?.getCamera().zoomIn({ duration: 200 });

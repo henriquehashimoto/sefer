@@ -40,7 +40,6 @@ export type GraphNode = {
 export type GraphEdge = {
   source: string;
   target: string;
-  isEmbed: boolean;
 };
 
 export type GraphData = {
@@ -324,7 +323,7 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     }[];
     const linkRows = db
       .prepare(
-        `select source_path, target_raw, target_path, is_embed
+        `select source_path, target_raw, target_path
          from note_links
          order by rowid asc`,
       )
@@ -332,7 +331,6 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
       source_path: string;
       target_raw: string;
       target_path: string | null;
-      is_embed: number;
     }[];
 
     const tagsByPath = new Map<string, string[]>();
@@ -382,13 +380,15 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
       }
 
       if (row.source_path === targetId || !nodesById.has(targetId)) continue;
-      const key = `${row.source_path}\0${targetId}`;
+      // O grafo é não-direcionado: A->B e B->A contam como uma única conexão.
+      const [a, b] =
+        row.source_path < targetId ? [row.source_path, targetId] : [targetId, row.source_path];
+      const key = `${a}\0${b}`;
       if (edgeSet.has(key)) continue;
       edgeSet.add(key);
       edges.push({
         source: row.source_path,
         target: targetId,
-        isEmbed: row.is_embed === 1,
       });
     }
 

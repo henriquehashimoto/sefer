@@ -9,6 +9,7 @@ import {
   filterGraph,
   GROUP_COLOR_PRESETS,
   type GraphFilters,
+  openGraphNode,
   resolveNodeColor,
 } from './filter.ts';
 import { GraphCanvas, type GraphPalette } from './GraphCanvas.tsx';
@@ -78,13 +79,7 @@ export function GlobalGraphView({ onSelectNote, onCreateNote }: GlobalGraphViewP
   );
 
   const handleSelectNode = useCallback(
-    (node: GraphNode) => {
-      if (node.exists && node.path) {
-        onSelectNote(node.path);
-      } else {
-        onCreateNote(node.label);
-      }
-    },
+    (node: GraphNode) => openGraphNode(node, onSelectNote, onCreateNote),
     [onCreateNote, onSelectNote],
   );
 

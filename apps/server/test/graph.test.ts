@@ -22,7 +22,7 @@ test('GET /api/graph exige autenticação', async () => {
   expect((await app.request('/api/graph')).status).toBe(401);
 });
 
-test('GET /api/graph retorna notas indexadas, pastas, tags, grau e arestas resolvidas sem self-loops nem duplicatas', async () => {
+test('GET /api/graph retorna notas, pastas, tags, grau e desduplica links bidirecionais e self-loops', async () => {
   const { req } = await authClient();
 
   await req('/api/note?path=Bem-vindo.md', {
@@ -35,7 +35,10 @@ test('GET /api/graph retorna notas indexadas, pastas, tags, grau e arestas resol
   });
   await req('/api/note?path=Projetos/Sefer.md', {
     method: 'PUT',
-    body: JSON.stringify({ content: '# Sefer\n\nApp de notas #sefer', baseHash: null }),
+    body: JSON.stringify({
+      content: '# Sefer\n\nVolta para [[Bem-vindo]] #sefer',
+      baseHash: null,
+    }),
   });
   await req('/api/note?path=Solta.md', {
     method: 'PUT',
@@ -54,7 +57,7 @@ test('GET /api/graph retorna notas indexadas, pastas, tags, grau e arestas resol
       exists: boolean;
       degree: number;
     }[];
-    edges: { source: string; target: string; isEmbed: boolean }[];
+    edges: { source: string; target: string }[];
   };
 
   expect(body.nodes).toEqual([
@@ -87,9 +90,7 @@ test('GET /api/graph retorna notas indexadas, pastas, tags, grau e arestas resol
     },
   ]);
 
-  expect(body.edges).toEqual([
-    { source: 'Bem-vindo.md', target: 'Projetos/Sefer.md', isEmbed: false },
-  ]);
+  expect(body.edges).toEqual([{ source: 'Bem-vindo.md', target: 'Projetos/Sefer.md' }]);
 });
 
 test('GET /api/graph inclui links para notas não criadas ignorando anexos e respeita unresolved=false', async () => {
@@ -122,12 +123,11 @@ test('GET /api/graph inclui links para notas não criadas ignorando anexos e res
     exists: false,
     degree: 2,
   });
-  // Anexos não aparecem como nós
   expect(withUnresolved.nodes.some((n) => n.label.includes('foto.png'))).toBe(false);
   expect(withUnresolved.nodes.some((n) => n.label.includes('doc.pdf'))).toBe(false);
   expect(withUnresolved.edges).toEqual([
-    { source: 'A.md', target: 'unresolved:nota futura', isEmbed: false },
-    { source: 'B.md', target: 'unresolved:nota futura', isEmbed: false },
+    { source: 'A.md', target: 'unresolved:nota futura' },
+    { source: 'B.md', target: 'unresolved:nota futura' },
   ]);
 
   const withoutUnresolved = (await (await req('/api/graph?unresolved=false')).json()) as {
@@ -138,7 +138,7 @@ test('GET /api/graph inclui links para notas não criadas ignorando anexos e res
   expect(withoutUnresolved.edges).toEqual([]);
 });
 
-test('GET /api/graph?center=&depth= retorna subgrafo local por BFS não-direcionado e rejeita path inválido', async () => {
+test('GET /api/graph?center=&depth= retorna subgrafo local por BFS não-direcionado e rejeita path inválido ou vazio', async () => {
   const { req } = await authClient();
 
   await req('/api/note?path=A.md', {
@@ -158,10 +158,11 @@ test('GET /api/graph?center=&depth= retorna subgrafo local por BFS não-direcion
     body: JSON.stringify({ content: '# D', baseHash: null }),
   });
 
-  // Path traversal -> 400
+  // Path traversal ou center vazio -> 400
   expect((await req('/api/graph?center=../fora.md')).status).toBe(400);
+  expect((await req('/api/graph?center=')).status).toBe(400);
 
-  // Profundidade 1 a partir de B -> A, B, C (tanto entrada A->B quanto saída B->C)
+  // Profundidade 1 a partir de B -> A, B, C
   const d1 = (await (await req('/api/graph?center=B.md&depth=1')).json()) as {
     nodes: { id: string; degree: number }[];
     edges: { source: string; target: string }[];

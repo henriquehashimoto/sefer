@@ -60,7 +60,6 @@ export type GraphNode = {
 export type GraphEdge = {
   source: string;
   target: string;
-  isEmbed: boolean;
 };
 
 export type GraphData = {

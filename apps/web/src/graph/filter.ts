@@ -41,7 +41,7 @@ function normalize(text: string): string {
 }
 
 function hasTag(node: GraphNode, targetTag: string): boolean {
-  const needle = normalize(targetTag.replace(/^#+/, ''));
+  const needle = normalize(targetTag.trim().replace(/^#+/, ''));
   if (!needle) return false;
   return node.tags.some((t) => {
     const nt = normalize(t);
@@ -50,10 +50,17 @@ function hasTag(node: GraphNode, targetTag: string): boolean {
 }
 
 function inFolder(node: GraphNode, folderPrefix: string): boolean {
-  const needle = normalize(folderPrefix.replace(/^\/+|\/+$/g, ''));
+  const needle = normalize(folderPrefix.trim().replace(/^\/+|\/+$/g, ''));
   if (!needle) return true;
   const nodeFolder = normalize(node.folder);
   return nodeFolder === needle || nodeFolder.startsWith(`${needle}/`);
+}
+
+function matchesTitleOrPath(node: GraphNode, normalizedNeedle: string): boolean {
+  return (
+    normalize(node.label).includes(normalizedNeedle) ||
+    normalize(node.path ?? '').includes(normalizedNeedle)
+  );
 }
 
 export function matchesGroupRule(node: GraphNode, rawQuery: string): boolean {
@@ -73,36 +80,42 @@ export function matchesGroupRule(node: GraphNode, rawQuery: string): boolean {
     return nodePath.startsWith(prefix) || inFolder(node, prefix);
   }
 
-  const needle = normalize(trimmed);
-  return (
-    normalize(node.label).includes(needle) ||
-    normalize(node.path ?? '').includes(needle) ||
-    node.tags.some((t) => normalize(t).includes(needle))
-  );
+  return matchesTitleOrPath(node, normalize(trimmed));
 }
 
 export function filterGraph(data: GraphData, filters: GraphFilters): GraphData {
   const q = normalize(filters.query.trim());
 
-  const survivingNodes = data.nodes.filter((node) => {
+  const candidateNodes = data.nodes.filter((node) => {
     if (!filters.showUnresolved && !node.exists) return false;
-    if (!filters.showOrphans && node.degree === 0) return false;
     if (filters.folder && !inFolder(node, filters.folder)) return false;
     if (filters.tag && !hasTag(node, filters.tag)) return false;
     if (q) {
-      const match =
-        normalize(node.label).includes(q) ||
-        normalize(node.path ?? '').includes(q) ||
-        node.tags.some((t) => normalize(t).includes(q));
+      const match = matchesTitleOrPath(node, q) || node.tags.some((t) => normalize(t).includes(q));
       if (!match) return false;
     }
     return true;
   });
 
-  const allowedIds = new Set(survivingNodes.map((n) => n.id));
-  const edges = data.edges.filter((e) => allowedIds.has(e.source) && allowedIds.has(e.target));
+  const candidateIds = new Set(candidateNodes.map((n) => n.id));
+  const survivingEdges = data.edges.filter(
+    (e) => candidateIds.has(e.source) && candidateIds.has(e.target),
+  );
 
-  return { nodes: survivingNodes, edges };
+  if (filters.showOrphans) {
+    return { nodes: candidateNodes, edges: survivingEdges };
+  }
+
+  const connectedIds = new Set<string>();
+  for (const edge of survivingEdges) {
+    connectedIds.add(edge.source);
+    connectedIds.add(edge.target);
+  }
+
+  return {
+    nodes: candidateNodes.filter((n) => connectedIds.has(n.id)),
+    edges: survivingEdges,
+  };
 }
 
 export function resolveNodeColor(
@@ -135,4 +148,16 @@ export function extractGraphTags(nodes: readonly GraphNode[]): string[] {
     }
   }
   return [...tags.values()].sort((a, b) => COLLATOR.compare(a, b));
+}
+
+export function openGraphNode(
+  node: GraphNode,
+  onSelectNote: (path: string) => void,
+  onCreateNote: (name: string) => void,
+): void {
+  if (node.exists && node.path) {
+    onSelectNote(node.path);
+  } else {
+    onCreateNote(node.label);
+  }
 }
