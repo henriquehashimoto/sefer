@@ -27,6 +27,33 @@ export type Backlink = {
   lineText: string;
 };
 
+export type GraphNode = {
+  id: string;
+  label: string;
+  path: string | null;
+  folder: string;
+  tags: string[];
+  exists: boolean;
+  degree: number;
+};
+
+export type GraphEdge = {
+  source: string;
+  target: string;
+  isEmbed: boolean;
+};
+
+export type GraphData = {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+};
+
+export type GraphOptions = {
+  includeUnresolved?: boolean;
+  center?: string;
+  depth?: number;
+};
+
 export type Indexer = {
   reindexAll(): void;
   indexFile(relPath: string): void;
@@ -35,6 +62,7 @@ export type Indexer = {
   listTags(): TagCount[];
   search(query: string, limit?: number): SearchHit[];
   getBacklinks(notePath: string): Backlink[];
+  getGraph(options?: GraphOptions): GraphData;
 };
 
 const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
@@ -283,6 +311,76 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     }));
   }
 
+  function getGraph(_options: GraphOptions = {}): GraphData {
+    const noteRows = db.prepare('select path, title from notes').all() as {
+      path: string;
+      title: string;
+    }[];
+    const tagRows = db.prepare('select path, tag from note_tags order by rowid asc').all() as {
+      path: string;
+      tag: string;
+    }[];
+    const linkRows = db
+      .prepare(
+        `select source_path, target_raw, target_path, is_embed
+         from note_links
+         order by rowid asc`,
+      )
+      .all() as {
+      source_path: string;
+      target_raw: string;
+      target_path: string | null;
+      is_embed: number;
+    }[];
+
+    const tagsByPath = new Map<string, string[]>();
+    for (const row of tagRows) {
+      const list = tagsByPath.get(row.path) ?? [];
+      list.push(row.tag);
+      tagsByPath.set(row.path, list);
+    }
+
+    const nodesById = new Map<string, GraphNode>();
+    for (const row of noteRows) {
+      const slash = row.path.lastIndexOf('/');
+      const folder = slash >= 0 ? row.path.slice(0, slash) : '';
+      nodesById.set(row.path, {
+        id: row.path,
+        label: row.title,
+        path: row.path,
+        folder,
+        tags: tagsByPath.get(row.path) ?? [],
+        exists: true,
+        degree: 0,
+      });
+    }
+
+    const edgeSet = new Set<string>();
+    const edges: GraphEdge[] = [];
+    for (const row of linkRows) {
+      if (!row.target_path || row.source_path === row.target_path) continue;
+      if (!nodesById.has(row.source_path) || !nodesById.has(row.target_path)) continue;
+      const key = `${row.source_path}\0${row.target_path}`;
+      if (edgeSet.has(key)) continue;
+      edgeSet.add(key);
+      edges.push({
+        source: row.source_path,
+        target: row.target_path,
+        isEmbed: row.is_embed === 1,
+      });
+    }
+
+    for (const edge of edges) {
+      const src = nodesById.get(edge.source);
+      const tgt = nodesById.get(edge.target);
+      if (src) src.degree += 1;
+      if (tgt) tgt.degree += 1;
+    }
+
+    const nodes = [...nodesById.values()].sort((a, b) => COLLATOR.compare(a.id, b.id));
+    return { nodes, edges };
+  }
+
   return {
     reindexAll,
     indexFile,
@@ -291,5 +389,6 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     listTags,
     search,
     getBacklinks,
+    getGraph,
   };
 }

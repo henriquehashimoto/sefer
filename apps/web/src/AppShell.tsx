@@ -36,6 +36,7 @@ import { FileTree } from './components/FileTree.tsx';
 import { QuickSwitcher } from './components/QuickSwitcher.tsx';
 import { SearchPanel } from './components/SearchPanel.tsx';
 import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
+import { GlobalGraphView } from './graph/GlobalGraphView.tsx';
 
 type LeftTab = 'files' | 'search';
 type MainView = 'notes' | 'graph' | 'calendar';
@@ -600,17 +601,16 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
               )}
             </div>
           </>
+        ) : mainView === 'graph' ? (
+          <GlobalGraphView
+            onSelectNote={(p) => void openNote(p)}
+            onCreateNote={(name) => void handleCreateNote(name)}
+          />
         ) : (
           <div className="grid flex-1 place-items-center p-8 text-center">
             <div className="space-y-2">
-              <h1 className="font-reading text-3xl">
-                {mainView === 'graph' ? 'Grafo de notas' : 'Calendário'}
-              </h1>
-              <p className="text-sm text-muted">
-                {mainView === 'graph'
-                  ? 'Chega na F2 com grafo global e local interativos.'
-                  : 'Chega na F4 integrado ao Google Agenda.'}
-              </p>
+              <h1 className="font-reading text-3xl">Calendário</h1>
+              <p className="text-sm text-muted">Chega na F4 integrado ao Google Agenda.</p>
             </div>
           </div>
         )}

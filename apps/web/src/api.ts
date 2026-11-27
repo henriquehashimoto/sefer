@@ -47,6 +47,27 @@ export type TagCount = {
   count: number;
 };
 
+export type GraphNode = {
+  id: string;
+  label: string;
+  path: string | null;
+  folder: string;
+  tags: string[];
+  exists: boolean;
+  degree: number;
+};
+
+export type GraphEdge = {
+  source: string;
+  target: string;
+  isEmbed: boolean;
+};
+
+export type GraphData = {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
   const res = await fetch(path, {
@@ -106,6 +127,15 @@ export const searchNotes = (query: string) =>
 
 export const fetchBacklinks = (notePath: string) =>
   request<{ backlinks: Backlink[] }>(`/api/backlinks?path=${encodeURIComponent(notePath)}`);
+
+export const fetchGraph = (options?: { center?: string; depth?: number; unresolved?: boolean }) => {
+  const params = new URLSearchParams();
+  if (options?.center) params.set('center', options.center);
+  if (options?.depth !== undefined) params.set('depth', String(options.depth));
+  if (options?.unresolved === false) params.set('unresolved', 'false');
+  const qs = params.toString();
+  return request<GraphData>(qs ? `/api/graph?${qs}` : '/api/graph');
+};
 
 export const uploadAttachment = (file: File) => {
   const form = new FormData();
