@@ -188,6 +188,24 @@ test('custom themes API rejects invalid names, oversized payloads, and symlink e
     ).status,
   ).toBe(400);
 
+  expect(
+    (
+      await req('/api/themes/evil.js', {
+        method: 'PUT',
+        body: JSON.stringify({ css: 'body {}' }),
+      })
+    ).status,
+  ).toBe(400);
+
+  expect(
+    (
+      await req('/api/snippets/evil.html', {
+        method: 'PUT',
+        body: JSON.stringify({ css: 'body {}' }),
+      })
+    ).status,
+  ).toBe(400);
+
   const tooBig = 'a'.repeat(600 * 1024);
   expect(
     (

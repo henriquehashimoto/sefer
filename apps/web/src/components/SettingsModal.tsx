@@ -14,9 +14,10 @@ type SettingsModalProps = {
   onUploadTheme?: (name: string, css: string) => void;
   onDeleteTheme?: (name: string) => void;
   onToggleSnippet?: (name: string, enabled: boolean) => void;
-  onSaveSnippet?: (name: string, css: string) => Promise<void> | void;
+  onSaveSnippet?: (name: string, css: string, isNew: boolean) => Promise<void> | void;
   onLoadSnippetCss?: (name: string) => Promise<string>;
   onDeleteSnippet?: (name: string) => void;
+  onInvalidThemeFile?: (message: string) => void;
   onClose: () => void;
 };
 
@@ -47,6 +48,7 @@ export function SettingsModal({
   onSaveSnippet,
   onLoadSnippetCss,
   onDeleteSnippet,
+  onInvalidThemeFile,
   onClose,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -74,6 +76,10 @@ export function SettingsModal({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !onUploadTheme) return;
+    if (!file.name.toLowerCase().endsWith('.css')) {
+      onInvalidThemeFile?.('Apenas arquivos .css podem ser importados como tema.');
+      return;
+    }
     const name = file.name.replace(/\.css$/i, '').trim();
     if (!name) return;
     const css = await file.text();
@@ -96,7 +102,7 @@ export function SettingsModal({
     if (!cleanName) return;
     setSavingSnippet(true);
     try {
-      await onSaveSnippet(cleanName, editor.css);
+      await onSaveSnippet(cleanName, editor.css, editor.mode === 'create');
       setEditor(null);
     } finally {
       setSavingSnippet(false);
@@ -262,7 +268,7 @@ export function SettingsModal({
                     setEditor({
                       mode: 'create',
                       name: '',
-                      css: ':root {\n  /* Suas variáveis ou regras CSS */\n}\n',
+                      css: ':root,\nbody {\n  /* Suas variáveis ou regras CSS */\n}\n',
                     })
                   }
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-bg-alt px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-hover"

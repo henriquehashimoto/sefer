@@ -35,7 +35,11 @@ vi.mock('./GraphCanvas.tsx', () => ({
   ),
 }));
 
-import { GlobalGraphView, resolveInitialGraphGroups } from './GlobalGraphView.tsx';
+import {
+  clearLegacyGraphGroups,
+  GlobalGraphView,
+  resolveInitialGraphGroups,
+} from './GlobalGraphView.tsx';
 import { LocalGraphWidget } from './LocalGraphWidget.tsx';
 
 const GRAPH_PAYLOAD: GraphData = {
@@ -161,13 +165,16 @@ test('LocalGraphWidget exibe estado vazio, recolhe/expande e navega em vizinhos 
   expect(onCreateNote).toHaveBeenCalledWith('Futuro');
 });
 
-test('resolveInitialGraphGroups migrates legacy localStorage groups once when vault has none', () => {
+test('resolveInitialGraphGroups preserves legacy localStorage until clearLegacyGraphGroups is called', () => {
   const legacy = [{ id: 'legacy-1', query: 'tag:sefer', color: '#b45309' }];
   window.localStorage.setItem('sefer.graph.groups', JSON.stringify(legacy));
 
-  // Vault has no graphGroups configured yet -> migrates and clears localStorage
+  // Vault has no graphGroups configured yet -> returns legacy without erasing before save succeeds
   const migrated = resolveInitialGraphGroups(undefined);
   expect(migrated).toEqual({ groups: legacy, shouldPersist: true });
+  expect(window.localStorage.getItem('sefer.graph.groups')).not.toBeNull();
+
+  clearLegacyGraphGroups();
   expect(window.localStorage.getItem('sefer.graph.groups')).toBeNull();
 
   // Vault already configured (even empty array) -> does not re-import localStorage

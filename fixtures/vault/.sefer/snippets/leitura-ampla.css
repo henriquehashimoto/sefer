@@ -1,7 +1,6 @@
 /* Snippet de exemplo: amplia a largura de leitura e o tamanho do texto */
 :root,
-:root.theme-light,
-:root.theme-dark {
+body {
   --file-line-width: 58rem;
   --font-text-size: 1.14rem;
 }

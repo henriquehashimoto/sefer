@@ -1,6 +1,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import {
+  type CssAssetKind,
   deleteCssAsset,
   listCssAssets,
   PayloadTooLargeError,
@@ -40,6 +41,51 @@ function cssResponse(css: string): Response {
   });
 }
 
+function registerCssAssetRoutes(
+  app: Hono,
+  vaultDir: string,
+  kind: CssAssetKind,
+  singularKey: 'theme' | 'snippet',
+) {
+  const base = `/api/${kind}`;
+
+  app.get(base, (c) => {
+    try {
+      return c.json({ [kind]: listCssAssets(vaultDir, kind) });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.get(`${base}/:name`, (c) => {
+    try {
+      return cssResponse(readCssAsset(vaultDir, kind, c.req.param('name')));
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.put(`${base}/:name`, async (c) => {
+    const parsed = PutCssBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      const asset = writeCssAsset(vaultDir, kind, c.req.param('name'), parsed.data.css);
+      return c.json({ [singularKey]: asset });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.delete(`${base}/:name`, (c) => {
+    try {
+      deleteCssAsset(vaultDir, kind, c.req.param('name'));
+      return c.json({ ok: true });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+}
+
 export function registerSettingsRoutes(app: Hono, vaultDir: string) {
   app.get('/api/settings', (c) => {
     try {
@@ -59,75 +105,6 @@ export function registerSettingsRoutes(app: Hono, vaultDir: string) {
     }
   });
 
-  app.get('/api/themes', (c) => {
-    try {
-      return c.json({ themes: listCssAssets(vaultDir, 'themes') });
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.get('/api/themes/:name', (c) => {
-    try {
-      return cssResponse(readCssAsset(vaultDir, 'themes', c.req.param('name')));
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.put('/api/themes/:name', async (c) => {
-    const parsed = PutCssBody.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
-    try {
-      const theme = writeCssAsset(vaultDir, 'themes', c.req.param('name'), parsed.data.css);
-      return c.json({ theme });
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.delete('/api/themes/:name', (c) => {
-    try {
-      deleteCssAsset(vaultDir, 'themes', c.req.param('name'));
-      return c.json({ ok: true });
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.get('/api/snippets', (c) => {
-    try {
-      return c.json({ snippets: listCssAssets(vaultDir, 'snippets') });
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.get('/api/snippets/:name', (c) => {
-    try {
-      return cssResponse(readCssAsset(vaultDir, 'snippets', c.req.param('name')));
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.put('/api/snippets/:name', async (c) => {
-    const parsed = PutCssBody.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
-    try {
-      const snippet = writeCssAsset(vaultDir, 'snippets', c.req.param('name'), parsed.data.css);
-      return c.json({ snippet });
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
-
-  app.delete('/api/snippets/:name', (c) => {
-    try {
-      deleteCssAsset(vaultDir, 'snippets', c.req.param('name'));
-      return c.json({ ok: true });
-    } catch (err) {
-      return handleSettingsError(c, err);
-    }
-  });
+  registerCssAssetRoutes(app, vaultDir, 'themes', 'theme');
+  registerCssAssetRoutes(app, vaultDir, 'snippets', 'snippet');
 }

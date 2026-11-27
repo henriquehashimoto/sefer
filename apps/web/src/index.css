@@ -1,8 +1,7 @@
 @import "tailwindcss";
 
-:root,
-:root.theme-light,
-body.theme-light {
+/* Zero-specificity defaults on :root so any custom Obsidian theme or snippet overrides cleanly */
+:where(:root) {
   /* Superfícies (compatíveis com variáveis CSS do Obsidian) */
   --background-primary: #fbf9f4;
   --background-primary-alt: #f6f2e9;
@@ -75,33 +74,7 @@ body.theme-light {
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(.theme-light):not(.theme-dark) {
-    --background-primary: #1a1917;
-    --background-primary-alt: #201f1c;
-    --background-secondary: #24221f;
-    --background-secondary-alt: #2b2925;
-    --background-modifier-hover: #2f2d28;
-    --background-modifier-active-hover: #38352f;
-    --background-modifier-border: #35322d;
-    --background-modifier-border-hover: #47433c;
-    --background-modifier-border-focus: #d29a5f;
-    --background-modifier-form-field: #1e1d1a;
-    --text-normal: #e9e4dc;
-    --text-muted: #a29b8f;
-    --text-faint: #706a60;
-    --text-on-accent: #1a1917;
-    --text-error: #f2b8b5;
-    --interactive-accent: #d29a5f;
-    --interactive-accent-hover: #e1ad74;
-    --text-accent: #d29a5f;
-    --text-accent-hover: #e1ad74;
-    color-scheme: dark;
-  }
-}
-
-:root.theme-dark,
-body.theme-dark {
+:where(:root.theme-dark) {
   --background-primary: #1a1917;
   --background-primary-alt: #201f1c;
   --background-secondary: #24221f;

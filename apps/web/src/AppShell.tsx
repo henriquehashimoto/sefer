@@ -52,7 +52,11 @@ import { SearchPanel } from './components/SearchPanel.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
 import type { ColorGroup } from './graph/filter.ts';
-import { GlobalGraphView, resolveInitialGraphGroups } from './graph/GlobalGraphView.tsx';
+import {
+  clearLegacyGraphGroups,
+  GlobalGraphView,
+  resolveInitialGraphGroups,
+} from './graph/GlobalGraphView.tsx';
 import {
   applyColorScheme,
   applySnippetStyles,
@@ -165,7 +169,9 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         setThemes(themesRes.themes);
         setSnippets(snippetsRes.snippets);
         if (resolved.shouldPersist) {
-          void updateSettings({ graphGroups: resolved.groups }).catch(() => {});
+          void updateSettings({ graphGroups: resolved.groups })
+            .then(() => clearLegacyGraphGroups())
+            .catch(() => {});
         }
       })
       .catch(() => {});
@@ -303,17 +309,17 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   );
 
   const handleSaveSnippet = useCallback(
-    async (name: string, css: string) => {
+    async (name: string, css: string, isNew: boolean) => {
       try {
         const saved = await saveSnippet(name, css);
         const list = await fetchSnippets();
         setSnippets(list.snippets);
-        if (!settings.enabledSnippets.includes(saved.snippet.name)) {
+        if (isNew && !settings.enabledSnippets.includes(saved.snippet.name)) {
           const res = await updateSettings({
             enabledSnippets: [...settings.enabledSnippets, saved.snippet.name],
           });
           setSettings(res.settings);
-        } else {
+        } else if (settings.enabledSnippets.includes(saved.snippet.name)) {
           setSnippetRevision((r) => r + 1);
         }
         showToast(`Snippet "${saved.snippet.name}" salvo.`);
@@ -922,7 +928,9 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       <SettingsModal
         open={settingsOpen}
         colorScheme={settings.colorScheme}
-        activeTheme={settings.theme}
+        activeTheme={
+          settings.theme && themes.some((t) => t.name === settings.theme) ? settings.theme : null
+        }
         themes={themes}
         snippets={snippets}
         enabledSnippets={settings.enabledSnippets}
@@ -934,6 +942,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         onSaveSnippet={handleSaveSnippet}
         onLoadSnippetCss={handleLoadSnippetCss}
         onDeleteSnippet={(name) => void handleDeleteSnippet(name)}
+        onInvalidThemeFile={showToast}
         onClose={() => setSettingsOpen(false)}
       />
 

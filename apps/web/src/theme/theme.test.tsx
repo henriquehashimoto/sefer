@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { SettingsModal } from '../components/SettingsModal.tsx';
@@ -6,6 +6,7 @@ import {
   applyColorScheme,
   applySnippetStyles,
   applyThemeCss,
+  readGraphPalette,
   THEME_CHANGE_EVENT,
   THEME_STYLE_ID,
 } from './manager.ts';
@@ -170,14 +171,67 @@ test('SettingsModal toggles, creates, edits, and deletes CSS snippets', async ()
   await user.clear(cssField);
   await user.type(cssField, ':root {{ --font-text-size: 1.2rem; }');
   await user.click(screen.getByRole('button', { name: 'Salvar snippet' }));
-  expect(onSaveSnippet).toHaveBeenCalledWith('fonte-maior', ':root { --font-text-size: 1.2rem; }');
+  expect(onSaveSnippet).toHaveBeenCalledWith(
+    'fonte-maior',
+    ':root { --font-text-size: 1.2rem; }',
+    true,
+  );
 
-  // Edit existing snippet
+  // Edit existing snippet (isNew = false so disabled snippet stays disabled)
   await user.click(screen.getByRole('button', { name: 'Editar snippet leitura-ampla' }));
   expect(onLoadSnippetCss).toHaveBeenCalledWith('leitura-ampla');
   expect(await screen.findByDisplayValue(':root { --file-line-width: 58rem; }')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Salvar snippet' }));
+  expect(onSaveSnippet).toHaveBeenLastCalledWith(
+    'leitura-ampla',
+    ':root { --file-line-width: 58rem; }',
+    false,
+  );
 
   // Delete snippet
   await user.click(screen.getByRole('button', { name: 'Excluir snippet leitura-ampla' }));
   expect(onDeleteSnippet).toHaveBeenCalledWith('leitura-ampla');
+});
+
+test('SettingsModal imports valid .css theme files and rejects non-.css files', async () => {
+  const onUploadTheme = vi.fn();
+  const onInvalidThemeFile = vi.fn();
+
+  render(
+    <SettingsModal
+      open
+      colorScheme="light"
+      onChangeColorScheme={vi.fn()}
+      onUploadTheme={onUploadTheme}
+      onInvalidThemeFile={onInvalidThemeFile}
+      onClose={vi.fn()}
+    />,
+  );
+
+  const fileInput = screen.getByLabelText('Importar arquivo de tema CSS');
+  const badFile = new File(['alert(1)'], 'evil.js', { type: 'text/javascript' });
+  fireEvent.change(fileInput, { target: { files: [badFile] } });
+  await waitFor(() => expect(onInvalidThemeFile).toHaveBeenCalledOnce());
+  expect(onUploadTheme).not.toHaveBeenCalled();
+
+  const goodFile = new File([':root { --interactive-accent: #7c3aed; }'], 'violeta.css', {
+    type: 'text/css',
+  });
+  fireEvent.change(fileInput, { target: { files: [goodFile] } });
+  await waitFor(() =>
+    expect(onUploadTheme).toHaveBeenCalledWith(
+      'violeta',
+      ':root { --interactive-accent: #7c3aed; }',
+    ),
+  );
+});
+
+test('readGraphPalette picks updated CSS variables from body when theme changes', () => {
+  document.body.style.setProperty('--interactive-accent', '#2d6a4f');
+  document.body.style.setProperty('--text-normal', '#1b2a22');
+  const palette = readGraphPalette();
+  expect(palette.nodeAccent).toBe('#2d6a4f');
+  expect(palette.labelColor).toBe('#1b2a22');
+  document.body.style.removeProperty('--interactive-accent');
+  document.body.style.removeProperty('--text-normal');
 });

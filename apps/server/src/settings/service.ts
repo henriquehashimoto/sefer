@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { InvalidPathError, NotFoundError } from '../vault/paths.ts';
 
 export class PayloadTooLargeError extends Error {
-  constructor(message = 'arquivo CSS excede o limite permitido') {
+  constructor(message = 'CSS file exceeds maximum allowed size') {
     super(message);
     this.name = 'PayloadTooLargeError';
   }
@@ -66,12 +66,16 @@ export const DEFAULT_VAULT_SETTINGS: VaultSettings = {
 };
 
 const SEFER_DIR = '.sefer';
-const CSS_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,79}$/;
+const CSS_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}$/;
 const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
 export function normalizeCssAssetName(rawName: string): CssAsset {
   const trimmed = rawName.trim();
-  const withoutExt = trimmed.toLowerCase().endsWith('.css') ? trimmed.slice(0, -4) : trimmed;
+  const ext = path.extname(trimmed);
+  if (ext && ext.toLowerCase() !== '.css') {
+    throw new InvalidPathError('only .css files are allowed');
+  }
+  const withoutExt = ext.toLowerCase() === '.css' ? trimmed.slice(0, -4) : trimmed;
   if (
     !withoutExt ||
     withoutExt.includes('..') ||
@@ -80,7 +84,7 @@ export function normalizeCssAssetName(rawName: string): CssAsset {
     withoutExt.includes('\0') ||
     !CSS_NAME_RE.test(withoutExt)
   ) {
-    throw new InvalidPathError('nome de arquivo CSS inválido');
+    throw new InvalidPathError('invalid CSS asset name');
   }
   return { name: withoutExt, filename: `${withoutExt}.css` };
 }
@@ -201,7 +205,7 @@ export function listCssAssets(vaultDir: string, kind: CssAssetKind): CssAsset[] 
       if (!statSync(abs).isFile()) continue;
       assets.push(normalized);
     } catch {
-      // Ignora entradas inválidas ou symlinks fora do vault
+      // Skip invalid entries or external symlinks
     }
   }
 
@@ -213,7 +217,7 @@ export function readCssAsset(vaultDir: string, kind: CssAssetKind, rawName: stri
   const { filename } = normalizeCssAssetName(rawName);
   const filePath = resolveSeferPath(vaultDir, kind, filename);
   if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-    throw new NotFoundError('arquivo CSS não encontrado');
+    throw new NotFoundError('CSS asset not found');
   }
   const size = statSync(filePath).size;
   if (size > MAX_CSS_BYTES) {
@@ -241,7 +245,7 @@ export function deleteCssAsset(vaultDir: string, kind: CssAssetKind, rawName: st
   const { name, filename } = normalizeCssAssetName(rawName);
   const filePath = resolveSeferPath(vaultDir, kind, filename);
   if (!existsSync(filePath)) {
-    throw new NotFoundError('arquivo CSS não encontrado');
+    throw new NotFoundError('CSS asset not found');
   }
   unlinkSync(filePath);
 

@@ -85,6 +85,34 @@ export function applySnippetStyles(entries: SnippetStyleEntry[]): void {
   notifyThemeChange();
 }
 
+export type GraphPalette = {
+  nodeDefault: string;
+  nodeUnresolved: string;
+  nodeAccent: string;
+  nodeDim: string;
+  edgeDefault: string;
+  edgeHighlight: string;
+  labelColor: string;
+  labelBg: string;
+};
+
+export function readGraphPalette(
+  target: Element = document.body ?? document.documentElement,
+): GraphPalette {
+  const style = getComputedStyle(target);
+  const pick = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  return {
+    nodeDefault: pick('--graph-node', pick('--text-muted', '#7a7368')),
+    nodeUnresolved: pick('--graph-node-unresolved', pick('--text-faint', '#a1998c')),
+    nodeAccent: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
+    nodeDim: pick('--background-modifier-border', '#e2dccf'),
+    edgeDefault: pick('--graph-line', pick('--background-modifier-border', '#e2dccf')),
+    edgeHighlight: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
+    labelColor: pick('--graph-text', pick('--text-normal', '#2a2723')),
+    labelBg: pick('--background-secondary', '#f3efe6'),
+  };
+}
+
 export function watchSystemColorScheme(onChange: (prefersDark: boolean) => void): () => void {
   if (typeof window === 'undefined' || !window.matchMedia) return () => {};
   const mq = window.matchMedia('(prefers-color-scheme: dark)');

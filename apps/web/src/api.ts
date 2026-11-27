@@ -173,15 +173,18 @@ export const updateSettings = (patch: Partial<VaultSettings>) =>
     body: JSON.stringify(patch),
   });
 
-export const fetchThemes = () => request<{ themes: CssAsset[] }>('/api/themes');
-
-export async function fetchThemeCss(name: string): Promise<string> {
-  const res = await fetch(`/api/themes/${encodeURIComponent(name)}`);
+async function fetchCssText(url: string): Promise<string> {
+  const res = await fetch(url);
   if (!res.ok) {
     throw new ApiError(res.status, res.status === 404 ? 'not_found' : 'unknown');
   }
   return res.text();
 }
+
+export const fetchThemes = () => request<{ themes: CssAsset[] }>('/api/themes');
+
+export const fetchThemeCss = (name: string) =>
+  fetchCssText(`/api/themes/${encodeURIComponent(name)}`);
 
 export const saveTheme = (name: string, css: string) =>
   request<{ theme: CssAsset }>(`/api/themes/${encodeURIComponent(name)}`, {
@@ -196,13 +199,8 @@ export const deleteTheme = (name: string) =>
 
 export const fetchSnippets = () => request<{ snippets: CssAsset[] }>('/api/snippets');
 
-export async function fetchSnippetCss(name: string): Promise<string> {
-  const res = await fetch(`/api/snippets/${encodeURIComponent(name)}`);
-  if (!res.ok) {
-    throw new ApiError(res.status, res.status === 404 ? 'not_found' : 'unknown');
-  }
-  return res.text();
-}
+export const fetchSnippetCss = (name: string) =>
+  fetchCssText(`/api/snippets/${encodeURIComponent(name)}`);
 
 export const saveSnippet = (name: string, css: string) =>
   request<{ snippet: CssAsset }>(`/api/snippets/${encodeURIComponent(name)}`, {

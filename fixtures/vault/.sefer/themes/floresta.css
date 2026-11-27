@@ -1,6 +1,5 @@
 /* Tema Floresta — exemplo compatível com variáveis CSS do Obsidian */
-:root.theme-light,
-body.theme-light {
+:root.theme-light {
   --background-primary: #f2f6f1;
   --background-primary-alt: #eaf1e8;
   --background-secondary: #e5eee3;
@@ -19,8 +18,7 @@ body.theme-light {
   --text-accent-hover: #21513c;
 }
 
-:root.theme-dark,
-body.theme-dark {
+:root.theme-dark {
   --background-primary: #141c18;
   --background-primary-alt: #19241e;
   --background-secondary: #1b2620;

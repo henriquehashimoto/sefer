@@ -54,14 +54,17 @@ export function resolveInitialGraphGroups(vaultGroups: ColorGroup[] | undefined)
   }
   const legacy = readLegacyGroups();
   if (legacy.length > 0) {
-    try {
-      window.localStorage.removeItem(GROUPS_STORAGE_KEY);
-    } catch {
-      // Storage indisponível
-    }
     return { groups: legacy, shouldPersist: true };
   }
   return { groups: [], shouldPersist: false };
+}
+
+export function clearLegacyGraphGroups(): void {
+  try {
+    window.localStorage.removeItem(GROUPS_STORAGE_KEY);
+  } catch {
+    // Storage indisponível
+  }
 }
 
 export function GlobalGraphView({

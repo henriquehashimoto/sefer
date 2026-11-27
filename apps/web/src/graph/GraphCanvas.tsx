@@ -4,18 +4,9 @@ import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import Sigma from 'sigma';
 import type { GraphData, GraphNode } from '../api.ts';
-import { THEME_CHANGE_EVENT } from '../theme/manager.ts';
+import { type GraphPalette, readGraphPalette, THEME_CHANGE_EVENT } from '../theme/manager.ts';
 
-export type GraphPalette = {
-  nodeDefault: string;
-  nodeUnresolved: string;
-  nodeAccent: string;
-  nodeDim: string;
-  edgeDefault: string;
-  edgeHighlight: string;
-  labelColor: string;
-  labelBg: string;
-};
+export type { GraphPalette } from '../theme/manager.ts';
 
 type GraphCanvasProps = {
   data: GraphData;
@@ -26,21 +17,6 @@ type GraphCanvasProps = {
   compact?: boolean;
   testId?: string;
 };
-
-function readPalette(): GraphPalette {
-  const style = getComputedStyle(document.documentElement);
-  const pick = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  return {
-    nodeDefault: pick('--graph-node', pick('--text-muted', '#7a7368')),
-    nodeUnresolved: pick('--graph-node-unresolved', pick('--text-faint', '#a1998c')),
-    nodeAccent: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
-    nodeDim: pick('--background-modifier-border', '#e2dccf'),
-    edgeDefault: pick('--graph-line', pick('--background-modifier-border', '#e2dccf')),
-    edgeHighlight: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
-    labelColor: pick('--graph-text', pick('--text-normal', '#2a2723')),
-    labelBg: pick('--background-secondary', '#f3efe6'),
-  };
-}
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -100,7 +76,7 @@ export function GraphCanvas({
       return;
     }
 
-    const palette = readPalette();
+    const palette = readGraphPalette();
     const graph = new Graph({ multi: false, type: 'undirected' });
     const nodeMeta = new Map<string, GraphNode>();
 
