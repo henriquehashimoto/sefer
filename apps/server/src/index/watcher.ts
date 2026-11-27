@@ -1,15 +1,14 @@
 import path from 'node:path';
 import chokidar from 'chokidar';
+import { IGNORED_VAULT_DIRS } from '../vault/paths.ts';
 import type { Indexer } from './indexer.ts';
-
-const IGNORED_SEGMENTS = new Set(['.git', '.trash', '.sefer', 'attachments', 'node_modules']);
 
 function toVaultRelPath(vaultDir: string, absPath: string): string | null {
   const rel = path.relative(vaultDir, absPath).replace(/\\/g, '/');
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
   if (!rel.toLowerCase().endsWith('.md')) return null;
   const parts = rel.split('/');
-  if (parts.some((p) => p.startsWith('.') || IGNORED_SEGMENTS.has(p))) return null;
+  if (parts.some((p) => p.startsWith('.') || IGNORED_VAULT_DIRS.has(p))) return null;
   return rel;
 }
 
@@ -24,7 +23,7 @@ export async function startVaultWatcher(vaultDir: string, indexer: Indexer): Pro
       const rel = path.relative(vaultDir, filePath).replace(/\\/g, '/');
       if (!rel) return false;
       const parts = rel.split('/');
-      return parts.some((p) => p.startsWith('.') || IGNORED_SEGMENTS.has(p));
+      return parts.some((p) => p.startsWith('.') || IGNORED_VAULT_DIRS.has(p));
     },
     awaitWriteFinish: { stabilityThreshold: 80, pollInterval: 25 },
   });

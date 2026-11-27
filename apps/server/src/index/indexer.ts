@@ -1,5 +1,6 @@
-import { parseNote } from '@sefer/markdown';
+import { baseNameNoExt, parseNote, stripMd } from '@sefer/markdown';
 import type { Db } from '../db.ts';
+import { BINARY_ATTACHMENT_RE } from '../vault/paths.ts';
 import { listMarkdownFiles, NotFoundError, readNote } from '../vault/service.ts';
 
 export type NoteSummary = {
@@ -55,6 +56,7 @@ export type GraphOptions = {
 
 export type Indexer = {
   reindexAll(): void;
+  rebuildAll(): void;
   indexFile(relPath: string): void;
   removeFile(relPath: string): void;
   listNotes(): NoteSummary[];
@@ -65,16 +67,6 @@ export type Indexer = {
 };
 
 const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
-const BINARY_ATTACHMENT_RE = /\.(png|jpe?g|gif|webp|avif|pdf)$/i;
-
-function stripMd(p: string): string {
-  return p.replace(/\.md$/i, '');
-}
-
-function baseNameNoExt(p: string): string {
-  const slash = p.lastIndexOf('/');
-  return stripMd(slash >= 0 ? p.slice(slash + 1) : p);
-}
 
 function buildFtsQuery(raw: string): string | null {
   const tokens = raw.match(/[\p{L}\p{N}_-]+/gu);
@@ -205,6 +197,20 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     }
   }
 
+  function rebuildAll() {
+    db.exec('begin');
+    try {
+      db.exec(
+        'delete from note_links; delete from note_tags; delete from note_aliases; delete from notes; delete from notes_fts;',
+      );
+      db.exec('commit');
+    } catch (err) {
+      db.exec('rollback');
+      throw err;
+    }
+    reindexAll();
+  }
+
   function indexFile(relPath: string) {
     db.exec('begin');
     try {
@@ -273,19 +279,55 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
   }
 
   function search(query: string, limit = 30): SearchHit[] {
-    const ftsQuery = buildFtsQuery(query);
-    if (!ftsQuery) return [];
-    const rows = db
-      .prepare(
-        `select path, title,
-                snippet(notes_fts, 4, '<mark>', '</mark>', '…', 20) as snippet
-         from notes_fts
-         where notes_fts match ?
-         order by bm25(notes_fts, 0.0, 5.0, 4.0, 2.0, 1.0)
-         limit ?`,
-      )
-      .all(ftsQuery, limit) as { path: string; title: string; snippet: string }[];
-    return rows.map((r) => ({ path: r.path, title: r.title, snippet: r.snippet }));
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+
+    const results: SearchHit[] = [];
+    const seen = new Set<string>();
+
+    const ftsQuery = buildFtsQuery(trimmed);
+    if (ftsQuery) {
+      const rows = db
+        .prepare(
+          `select path, title,
+                  snippet(notes_fts, 4, '<mark>', '</mark>', '…', 20) as snippet
+           from notes_fts
+           where notes_fts match ?
+           order by bm25(notes_fts, 0.0, 5.0, 4.0, 2.0, 1.0)
+           limit ?`,
+        )
+        .all(ftsQuery, limit) as { path: string; title: string; snippet: string }[];
+      for (const r of rows) {
+        seen.add(r.path);
+        results.push({ path: r.path, title: r.title, snippet: r.snippet });
+      }
+    }
+
+    // Fallback para match parcial em caminho, título ou alias (ex.: pasta ou meio de palavra)
+    if (results.length < limit) {
+      const escaped = trimmed.toLowerCase().replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      const fallbackRows = db
+        .prepare(
+          `select distinct n.path, n.title
+           from notes n
+           left join note_aliases a on a.path = n.path
+           where lower(n.path) like ? escape '\\'
+              or lower(n.title) like ? escape '\\'
+              or lower(coalesce(a.alias, '')) like ? escape '\\'
+           order by n.path asc
+           limit ?`,
+        )
+        .all(pattern, pattern, pattern, limit) as { path: string; title: string }[];
+      for (const r of fallbackRows) {
+        if (seen.has(r.path)) continue;
+        seen.add(r.path);
+        results.push({ path: r.path, title: r.title, snippet: '' });
+        if (results.length >= limit) break;
+      }
+    }
+
+    return results;
   }
 
   function getBacklinks(notePath: string): Backlink[] {
@@ -444,6 +486,7 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
 
   return {
     reindexAll,
+    rebuildAll,
     indexFile,
     removeFile,
     listNotes,

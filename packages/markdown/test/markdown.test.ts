@@ -136,3 +136,12 @@ test('rewriteLinks atualiza wikilinks e embeds preservando heading e alias', () 
     ].join('\n'),
   );
 });
+
+test('rewriteLinks respeita allPaths para não reescrever basename ambíguo de outra pasta', () => {
+  const md = 'Curto [[Nota]] e completo [[Arquivo/Nota]].';
+  const allPaths = ['Nota.md', 'Arquivo/Nota.md'];
+  // Nota.md (mais curto) detém o link curto [[Nota]], então renomear Arquivo/Nota.md só muda o link completo
+  expect(rewriteLinks(md, 'Arquivo/Nota.md', 'Arquivo/NotaNova.md', allPaths)).toBe(
+    'Curto [[Nota]] e completo [[Arquivo/NotaNova]].',
+  );
+});

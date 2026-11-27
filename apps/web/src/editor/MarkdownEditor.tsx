@@ -1,6 +1,6 @@
 import { markdown } from '@codemirror/lang-markdown';
 import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView, keymap, placeholder } from '@codemirror/view';
+import { EditorView, placeholder } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { useEffect, useRef } from 'react';
 import { type NoteSummary, type TagCount, uploadAttachment } from '../api.ts';
@@ -59,8 +59,10 @@ export function MarkdownEditor({
         if (!linkEl) return false;
         const target = linkEl.dataset.wikilinkTarget;
         if (!target) return false;
-        // Em live preview clique simples navega; no modo fonte exige Cmd/Ctrl+Click.
-        if (livePreviewRef.current || event.metaKey || event.ctrlKey) {
+        const isWidget = linkEl.dataset.wikilinkWidget === 'true';
+        // Clique simples navega apenas em widgets renderizados (fora da linha ativa).
+        // Na sintaxe bruta [[...]] (linha ativa ou modo fonte), clique simples edita e Cmd/Ctrl+Click navega.
+        if (isWidget || event.metaKey || event.ctrlKey) {
           event.preventDefault();
           onOpenLinkRef.current(target);
           return true;
@@ -112,7 +114,6 @@ export function MarkdownEditor({
           () => tagsRef.current,
         ),
         handleDomEvents,
-        keymap.of([]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());

@@ -1,30 +1,45 @@
 import { extractLinks } from './links.ts';
 
-function stripMd(p: string): string {
-  return p.replace(/\.md$/i, '');
+export function stripMd(filePath: string): string {
+  return filePath.replace(/\.md$/i, '');
 }
 
-function baseNameNoExt(p: string): string {
-  const normalized = p.replace(/\\/g, '/');
+export function baseNameNoExt(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, '/');
   const slash = normalized.lastIndexOf('/');
   return stripMd(slash >= 0 ? normalized.slice(slash + 1) : normalized);
 }
 
+function isShortestWithBase(oldPath: string, allPaths: readonly string[]): boolean {
+  const targetBase = baseNameNoExt(oldPath).toLowerCase();
+  const sameBase = allPaths
+    .filter((p) => baseNameNoExt(p).toLowerCase() === targetBase)
+    .sort((a, b) => a.length - b.length || a.localeCompare(b));
+  return sameBase.length === 0 || sameBase[0]?.toLowerCase() === oldPath.toLowerCase();
+}
+
 /**
  * Atualiza todos os [[wikilinks]] e ![[embeds]] que apontam para oldPath.
- * Preserva #heading, |alias e o estilo usado no link (só nome ou caminho completo).
+ * Quando allPaths é informado, evita reescrever links curtos ambíguos que resolviam para outra pasta.
  */
-export function rewriteLinks(content: string, oldPath: string, newPath: string): string {
-  const oldNoExt = stripMd(oldPath.replace(/\\/g, '/'));
-  const oldBase = baseNameNoExt(oldPath);
-  const newNoExt = stripMd(newPath.replace(/\\/g, '/'));
-  const newBase = baseNameNoExt(newPath);
+export function rewriteLinks(
+  content: string,
+  oldPath: string,
+  newPath: string,
+  allPaths?: readonly string[],
+): string {
+  const normalizedOld = oldPath.replace(/\\/g, '/');
+  const normalizedNew = newPath.replace(/\\/g, '/');
+  const oldNoExt = stripMd(normalizedOld);
+  const oldBase = baseNameNoExt(normalizedOld);
+  const newNoExt = stripMd(normalizedNew);
+  const newBase = baseNameNoExt(normalizedNew);
+  const allowShortMatch = !allPaths || isShortestWithBase(normalizedOld, allPaths);
 
   const links = extractLinks(content);
   if (links.length === 0) return content;
 
   let out = content;
-  // Substitui de trás para frente para não deslocar os offsets.
   for (let i = links.length - 1; i >= 0; i--) {
     const link = links[i];
     if (!link) continue;
@@ -34,7 +49,11 @@ export function rewriteLinks(content: string, oldPath: string, newPath: string):
     let replacementTarget: string | null = null;
     if (lowerTarget === oldNoExt.toLowerCase()) {
       replacementTarget = targetClean.includes('/') ? newNoExt : newBase;
-    } else if (!targetClean.includes('/') && lowerTarget === oldBase.toLowerCase()) {
+    } else if (
+      allowShortMatch &&
+      !targetClean.includes('/') &&
+      lowerTarget === oldBase.toLowerCase()
+    ) {
       replacementTarget = newBase;
     }
 

@@ -29,6 +29,26 @@ export class ConflictError extends Error {
 
 const FORBIDDEN_TOP = new Set(['.git', '.trash', '.sefer']);
 
+export const IGNORED_VAULT_DIRS = new Set([
+  '.git',
+  '.trash',
+  '.sefer',
+  'attachments',
+  'node_modules',
+]);
+
+export const ALLOWED_ATTACHMENTS: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.pdf': 'application/pdf',
+};
+
+export const BINARY_ATTACHMENT_RE = /\.(png|jpe?g|gif|webp|avif|pdf)$/i;
+
 export function normalizeRelPath(relPath: string): string {
   if (!relPath || relPath.includes('\0')) throw new InvalidPathError();
   if (relPath.startsWith('/') || relPath.startsWith('\\') || /^[a-zA-Z]:/.test(relPath)) {

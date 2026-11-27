@@ -11,7 +11,11 @@ const config = loadConfig();
 mkdirSync(config.VAULT_DIR, { recursive: true });
 const db = openDb(path.join(config.DATA_DIR, 'sefer.db'));
 const indexer = createIndexer(db, config.VAULT_DIR);
-indexer.reindexAll();
+if (process.argv.includes('--reindex')) {
+  indexer.rebuildAll();
+} else {
+  indexer.reindexAll();
+}
 const watcher = await startVaultWatcher(config.VAULT_DIR, indexer);
 
 const server = serve(

@@ -1,5 +1,6 @@
 import { asStringList, parseFrontmatter } from './frontmatter.ts';
 import { extractLinks, type WikiLink } from './links.ts';
+import { baseNameNoExt, rewriteLinks, stripMd } from './rewrite.ts';
 import { extractTags } from './tags.ts';
 
 export { findCodeRanges, isInsideRanges, type Range } from './code-ranges.ts';
@@ -10,7 +11,7 @@ export {
   parseFrontmatter,
 } from './frontmatter.ts';
 export { extractLinks, type WikiLink } from './links.ts';
-export { rewriteLinks } from './rewrite.ts';
+export { baseNameNoExt, rewriteLinks, stripMd } from './rewrite.ts';
 export { extractTags } from './tags.ts';
 
 export type ParsedNote = {
@@ -27,10 +28,7 @@ export function extractTitle(notePath: string, content: string): string {
   const { body } = parseFrontmatter(content);
   const match = /^[ \t]*#[ \t]+(.+?)[ \t]*#*$/m.exec(body);
   if (match?.[1]) return match[1].trim();
-  const normalized = notePath.replace(/\\/g, '/');
-  const slash = normalized.lastIndexOf('/');
-  const base = slash >= 0 ? normalized.slice(slash + 1) : normalized;
-  return base.replace(/\.md$/i, '');
+  return baseNameNoExt(notePath);
 }
 
 export function parseNote(notePath: string, content: string): ParsedNote {

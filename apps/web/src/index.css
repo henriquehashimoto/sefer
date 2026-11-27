@@ -133,6 +133,28 @@ body {
   padding-top: 0.4rem;
 }
 
+.sefer-editor .cm-sefer-h4 {
+  font-size: 1.12rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding-top: 0.3rem;
+}
+
+.sefer-editor .cm-sefer-h5 {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.sefer-editor .cm-sefer-h6 {
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
 .sefer-editor .cm-sefer-bold {
   font-weight: 700;
 }
@@ -207,6 +229,26 @@ body {
   border-radius: 8px;
   margin: 0.5rem 0;
   border: 1px solid var(--background-modifier-border);
+}
+
+.sefer-editor .cm-sefer-note-embed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-left: 3px solid var(--interactive-accent);
+  background: var(--callout-background);
+  border-radius: 4px;
+  padding: 0.15rem 0.6rem;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.sefer-editor .cm-sefer-note-embed-badge {
+  font-family: var(--font-interface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-accent);
 }
 
 .sefer-editor .cm-tooltip-autocomplete {

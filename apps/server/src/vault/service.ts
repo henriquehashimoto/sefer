@@ -11,7 +11,9 @@ import {
 import path from 'node:path';
 import { rewriteLinks } from '@sefer/markdown';
 import {
+  ALLOWED_ATTACHMENTS,
   ConflictError,
+  IGNORED_VAULT_DIRS,
   InvalidPathError,
   NotFoundError,
   normalizeNotePath,
@@ -40,17 +42,6 @@ export type NoteFile = {
 };
 
 const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
-const IGNORED_DIRS = new Set(['.git', '.trash', '.sefer', 'attachments', 'node_modules']);
-
-const ALLOWED_ATTACHMENTS: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.pdf': 'application/pdf',
-};
 
 export function hashContent(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
@@ -76,7 +67,7 @@ export function listTree(vaultDir: string, relDir = ''): TreeNode[] {
     if (entry.name.startsWith('.')) continue;
     const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (!relDir && IGNORED_DIRS.has(entry.name)) continue;
+      if (!relDir && IGNORED_VAULT_DIRS.has(entry.name)) continue;
       folders.push({
         type: 'folder',
         name: entry.name,
@@ -102,7 +93,7 @@ export function listMarkdownFiles(vaultDir: string, relDir = ''): string[] {
     if (entry.name.startsWith('.')) continue;
     const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (!relDir && IGNORED_DIRS.has(entry.name)) continue;
+      if (!relDir && IGNORED_VAULT_DIRS.has(entry.name)) continue;
       out.push(...listMarkdownFiles(vaultDir, childRel));
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
       out.push(childRel);
@@ -196,18 +187,19 @@ export function renameNote(
     throw new ConflictError(currentContent, hashContent(currentContent));
   }
 
+  const allPathsBefore = listMarkdownFiles(vaultDir);
+
   mkdirSync(path.dirname(fullTo), { recursive: true });
   renameSync(fullFrom, fullTo);
 
   const updatedPaths: string[] = [];
   for (const fileRel of listMarkdownFiles(vaultDir)) {
-    if (fileRel === to) continue;
     const fileFull = resolveVaultPath(vaultDir, fileRel);
     const content = readFileSync(fileFull, 'utf8');
-    const rewritten = rewriteLinks(content, from, to);
+    const rewritten = rewriteLinks(content, from, to, allPathsBefore);
     if (rewritten !== content) {
       writeAtomic(fileFull, rewritten);
-      updatedPaths.push(fileRel);
+      if (fileRel !== to) updatedPaths.push(fileRel);
     }
   }
 

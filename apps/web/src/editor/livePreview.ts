@@ -7,16 +7,29 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
-import { findCodeRanges, isInsideRanges, parseFrontmatter } from '@sefer/markdown';
+import {
+  extractLinks,
+  findCodeRanges,
+  isInsideRanges,
+  parseFrontmatter,
+  type Range as TextRange,
+} from '@sefer/markdown';
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|avif)$/i;
-const WIKILINK_RE = /(!)?\[\[([^[\]\r\n]+)\]\]/g;
 const TAG_RE = /(^|[^\p{L}\p{N}_/:-])(#[\p{L}\p{N}_/-]+)/gu;
 const HAS_LETTER_RE = /\p{L}/u;
-const INLINE_CODE_RE = /`([^`\n]+)`/g;
-const BOLD_RE = /\*\*([^*\n]+)\*\*/g;
-const STRIKE_RE = /~~([^~\n]+)~~/g;
-const ITALIC_RE = /(?<!\*)\*(?!\*)([^*\n]+)(?<!\*)\*(?!\*)/g;
+
+const INLINE_STYLES: readonly { re: RegExp; delim: number; cls: string; ignoreCode: boolean }[] = [
+  { re: /`([^`\n]+)`/g, delim: 1, cls: 'cm-sefer-code', ignoreCode: false },
+  { re: /\*\*([^*\n]+)\*\*/g, delim: 2, cls: 'cm-sefer-bold', ignoreCode: true },
+  { re: /~~([^~\n]+)~~/g, delim: 2, cls: 'cm-sefer-strike', ignoreCode: true },
+  {
+    re: /(?<!\*)\*(?!\*)([^*\n]+)(?<!\*)\*(?!\*)/g,
+    delim: 1,
+    cls: 'cm-sefer-italic',
+    ignoreCode: true,
+  },
+];
 
 class WikiLinkWidget extends WidgetType {
   readonly label: string;
@@ -37,6 +50,7 @@ class WikiLinkWidget extends WidgetType {
     span.className = 'cm-sefer-wikilink';
     span.textContent = this.label;
     span.dataset.wikilinkTarget = this.target;
+    span.dataset.wikilinkWidget = 'true';
     return span;
   }
 
@@ -67,6 +81,42 @@ class ImageEmbedWidget extends WidgetType {
   }
 }
 
+class NoteEmbedWidget extends WidgetType {
+  readonly label: string;
+  readonly target: string;
+
+  constructor(label: string, target: string) {
+    super();
+    this.label = label;
+    this.target = target;
+  }
+
+  override eq(other: NoteEmbedWidget) {
+    return other.label === this.label && other.target === this.target;
+  }
+
+  override toDOM() {
+    const box = document.createElement('span');
+    box.className = 'cm-sefer-note-embed';
+    box.dataset.wikilinkTarget = this.target;
+    box.dataset.wikilinkWidget = 'true';
+
+    const badge = document.createElement('span');
+    badge.className = 'cm-sefer-note-embed-badge';
+    badge.textContent = 'Nota';
+
+    const title = document.createElement('span');
+    title.textContent = this.label;
+
+    box.append(badge, title);
+    return box;
+  }
+
+  override ignoreEvent() {
+    return false;
+  }
+}
+
 function activeLinesSet(view: EditorView): Set<number> {
   const active = new Set<number>();
   for (const sel of view.state.selection.ranges) {
@@ -77,14 +127,39 @@ function activeLinesSet(view: EditorView): Set<number> {
   return active;
 }
 
-function buildDecorations(view: EditorView, livePreview: boolean): DecorationSet {
+function applyInlineStyle(
+  lineFrom: number,
+  lineText: string,
+  spec: (typeof INLINE_STYLES)[number],
+  hideDelimiters: boolean,
+  codeRanges: readonly TextRange[],
+  out: Range<Decoration>[],
+) {
+  spec.re.lastIndex = 0;
+  let match = spec.re.exec(lineText);
+  while (match !== null) {
+    const from = lineFrom + match.index;
+    const to = from + match[0].length;
+    if (!spec.ignoreCode || !isInsideRanges(from, codeRanges)) {
+      if (hideDelimiters) {
+        out.push(Decoration.replace({}).range(from, from + spec.delim));
+        out.push(Decoration.mark({ class: spec.cls }).range(from + spec.delim, to - spec.delim));
+        out.push(Decoration.replace({}).range(to - spec.delim, to));
+      } else {
+        out.push(Decoration.mark({ class: spec.cls }).range(from, to));
+      }
+    }
+    match = spec.re.exec(lineText);
+  }
+}
+
+export function buildMarkdownDecorations(view: EditorView, livePreview: boolean): DecorationSet {
   const doc = view.state.doc;
   const text = doc.toString();
   const ranges: Range<Decoration>[] = [];
   const activeLines = activeLinesSet(view);
   const codeRanges = findCodeRanges(text);
   const fm = parseFrontmatter(text);
-
   const fmEndLine = fm.bodyOffset > 0 ? doc.lineAt(Math.max(0, fm.bodyOffset - 1)).number : 0;
 
   let inCallout = false;
@@ -104,7 +179,6 @@ function buildDecorations(view: EditorView, livePreview: boolean): DecorationSet
       continue;
     }
 
-    // Callouts e citações
     const calloutMatch = /^>\s*\[!([a-zA-Z0-9_-]+)\]\s*(.*)$/.exec(lineText);
     if (calloutMatch) {
       inCallout = true;
@@ -120,8 +194,7 @@ function buildDecorations(view: EditorView, livePreview: boolean): DecorationSet
       inCallout = false;
     }
 
-    // Títulos H1–H3
-    const headingMatch = /^(#{1,3})\s+/.exec(lineText);
+    const headingMatch = /^(#{1,6})\s+/.exec(lineText);
     if (headingMatch?.[1]) {
       const level = headingMatch[1].length;
       ranges.push(Decoration.line({ class: `cm-sefer-h${level}` }).range(line.from));
@@ -130,114 +203,11 @@ function buildDecorations(view: EditorView, livePreview: boolean): DecorationSet
       }
     }
 
-    // Inline code
-    INLINE_CODE_RE.lastIndex = 0;
-    let codeMatch = INLINE_CODE_RE.exec(lineText);
-    while (codeMatch !== null) {
-      const from = line.from + codeMatch.index;
-      const to = from + codeMatch[0].length;
-      if (livePreview && !isActive) {
-        ranges.push(Decoration.replace({}).range(from, from + 1));
-        ranges.push(Decoration.mark({ class: 'cm-sefer-code' }).range(from + 1, to - 1));
-        ranges.push(Decoration.replace({}).range(to - 1, to));
-      } else {
-        ranges.push(Decoration.mark({ class: 'cm-sefer-code' }).range(from, to));
-      }
-      codeMatch = INLINE_CODE_RE.exec(lineText);
+    const hideDelimiters = livePreview && !isActive;
+    for (const spec of INLINE_STYLES) {
+      applyInlineStyle(line.from, lineText, spec, hideDelimiters, codeRanges, ranges);
     }
 
-    // Negrito **...**
-    BOLD_RE.lastIndex = 0;
-    let boldMatch = BOLD_RE.exec(lineText);
-    while (boldMatch !== null) {
-      const from = line.from + boldMatch.index;
-      const to = from + boldMatch[0].length;
-      if (!isInsideRanges(from, codeRanges)) {
-        if (livePreview && !isActive) {
-          ranges.push(Decoration.replace({}).range(from, from + 2));
-          ranges.push(Decoration.mark({ class: 'cm-sefer-bold' }).range(from + 2, to - 2));
-          ranges.push(Decoration.replace({}).range(to - 2, to));
-        } else {
-          ranges.push(Decoration.mark({ class: 'cm-sefer-bold' }).range(from, to));
-        }
-      }
-      boldMatch = BOLD_RE.exec(lineText);
-    }
-
-    // Riscado ~~...~~
-    STRIKE_RE.lastIndex = 0;
-    let strikeMatch = STRIKE_RE.exec(lineText);
-    while (strikeMatch !== null) {
-      const from = line.from + strikeMatch.index;
-      const to = from + strikeMatch[0].length;
-      if (!isInsideRanges(from, codeRanges)) {
-        if (livePreview && !isActive) {
-          ranges.push(Decoration.replace({}).range(from, from + 2));
-          ranges.push(Decoration.mark({ class: 'cm-sefer-strike' }).range(from + 2, to - 2));
-          ranges.push(Decoration.replace({}).range(to - 2, to));
-        } else {
-          ranges.push(Decoration.mark({ class: 'cm-sefer-strike' }).range(from, to));
-        }
-      }
-      strikeMatch = STRIKE_RE.exec(lineText);
-    }
-
-    // Itálico *...*
-    ITALIC_RE.lastIndex = 0;
-    let italicMatch = ITALIC_RE.exec(lineText);
-    while (italicMatch !== null) {
-      const from = line.from + italicMatch.index;
-      const to = from + italicMatch[0].length;
-      if (!isInsideRanges(from, codeRanges)) {
-        if (livePreview && !isActive) {
-          ranges.push(Decoration.replace({}).range(from, from + 1));
-          ranges.push(Decoration.mark({ class: 'cm-sefer-italic' }).range(from + 1, to - 1));
-          ranges.push(Decoration.replace({}).range(to - 1, to));
-        } else {
-          ranges.push(Decoration.mark({ class: 'cm-sefer-italic' }).range(from, to));
-        }
-      }
-      italicMatch = ITALIC_RE.exec(lineText);
-    }
-
-    // Wikilinks e embeds
-    WIKILINK_RE.lastIndex = 0;
-    let wlMatch = WIKILINK_RE.exec(lineText);
-    while (wlMatch !== null) {
-      const from = line.from + wlMatch.index;
-      const to = from + wlMatch[0].length;
-      if (!isInsideRanges(from, codeRanges)) {
-        const isEmbed = Boolean(wlMatch[1]);
-        const inner = (wlMatch[2] ?? '').trim();
-        const pipeIdx = inner.indexOf('|');
-        const targetPart = (pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner).trim();
-        const alias = pipeIdx >= 0 ? inner.slice(pipeIdx + 1).trim() : '';
-        const hashIdx = targetPart.indexOf('#');
-        const target = (hashIdx >= 0 ? targetPart.slice(0, hashIdx) : targetPart).trim();
-        const label = alias || targetPart;
-
-        if (livePreview && !isActive && isEmbed && IMAGE_EXT_RE.test(target)) {
-          const filename = target.split('/').pop() ?? target;
-          ranges.push(
-            Decoration.replace({ widget: new ImageEmbedWidget(filename) }).range(from, to),
-          );
-        } else if (livePreview && !isActive && target) {
-          ranges.push(
-            Decoration.replace({ widget: new WikiLinkWidget(label, target) }).range(from, to),
-          );
-        } else if (target) {
-          ranges.push(
-            Decoration.mark({
-              class: 'cm-sefer-wikilink',
-              attributes: { 'data-wikilink-target': target },
-            }).range(from, to),
-          );
-        }
-      }
-      wlMatch = WIKILINK_RE.exec(lineText);
-    }
-
-    // Tags #tag
     TAG_RE.lastIndex = 0;
     let tagMatch = TAG_RE.exec(lineText);
     while (tagMatch !== null) {
@@ -252,6 +222,40 @@ function buildDecorations(view: EditorView, livePreview: boolean): DecorationSet
     }
   }
 
+  // Reaproveita o parser compartilhado @sefer/markdown para wikilinks e embeds
+  for (const link of extractLinks(text)) {
+    const isActive = activeLines.has(link.line);
+    const label = link.alias ?? (link.heading ? `${link.target}#${link.heading}` : link.target);
+
+    if (livePreview && !isActive && link.isEmbed && IMAGE_EXT_RE.test(link.target)) {
+      const filename = link.target.split('/').pop() ?? link.target;
+      ranges.push(
+        Decoration.replace({ widget: new ImageEmbedWidget(filename) }).range(link.from, link.to),
+      );
+    } else if (livePreview && !isActive && link.isEmbed) {
+      ranges.push(
+        Decoration.replace({ widget: new NoteEmbedWidget(label, link.target) }).range(
+          link.from,
+          link.to,
+        ),
+      );
+    } else if (livePreview && !isActive) {
+      ranges.push(
+        Decoration.replace({ widget: new WikiLinkWidget(label, link.target) }).range(
+          link.from,
+          link.to,
+        ),
+      );
+    } else {
+      ranges.push(
+        Decoration.mark({
+          class: 'cm-sefer-wikilink',
+          attributes: { 'data-wikilink-target': link.target },
+        }).range(link.from, link.to),
+      );
+    }
+  }
+
   return Decoration.set(ranges, true);
 }
 
@@ -260,11 +264,11 @@ export function createMarkdownPreviewExtension(livePreview: boolean) {
     class {
       decorations: DecorationSet;
       constructor(view: EditorView) {
-        this.decorations = buildDecorations(view, livePreview);
+        this.decorations = buildMarkdownDecorations(view, livePreview);
       }
       update(update: ViewUpdate) {
         if (update.docChanged || update.selectionSet || update.viewportChanged) {
-          this.decorations = buildDecorations(update.view, livePreview);
+          this.decorations = buildMarkdownDecorations(update.view, livePreview);
         }
       }
     },

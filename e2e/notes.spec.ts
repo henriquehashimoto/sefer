@@ -48,16 +48,20 @@ test('editar nota com autosave persiste no reload, cria wikilink, busca, renomei
   await expect(searchSidebar.getByRole('button', { name: /Nota E2E/ })).toBeVisible();
   await searchSidebar.getByRole('button', { name: /Nota E2E/ }).click();
 
-  // 5. Renomear Nota E2E -> Nota Renomeada e verificar na árvore
+  // 5. Renomear Projetos/Sefer -> Projetos/SeferApp e verificar que Bem-vindo teve o link atualizado
   await page.getByRole('button', { name: 'Notas', exact: true }).click();
-  page.once('dialog', (dialog) => dialog.accept('Nota Renomeada'));
-  await page.getByRole('button', { name: 'Renomear Nota E2E' }).click();
-  await expect(
-    page.getByRole('button', { name: 'Nota Renomeada', exact: true }).first(),
-  ).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept('Projetos/SeferApp'));
+  await page.getByRole('button', { name: 'Renomear Sefer' }).click();
+  await expect(page.getByRole('button', { name: 'SeferApp', exact: true }).first()).toBeVisible();
 
-  // 6. Excluir Nota Renomeada e confirmar que sai da árvore
+  await page.getByRole('button', { name: 'Bem-vindo', exact: true }).first().click();
+  // Alterna para Modo fonte para inspecionar o wikilink reescrito [[SeferApp]]
+  await page.getByRole('button', { name: 'Modo fonte' }).click();
+  await expect(page.locator('.cm-content')).toContainText('[[SeferApp]]');
+  await page.getByRole('button', { name: 'Live preview' }).click();
+
+  // 6. Excluir Nota E2E e confirmar que sai da árvore
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Excluir Nota Renomeada' }).click();
-  await expect(page.getByRole('button', { name: 'Nota Renomeada', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Excluir Nota E2E' }).click();
+  await expect(page.getByRole('button', { name: 'Nota E2E', exact: true })).toHaveCount(0);
 });

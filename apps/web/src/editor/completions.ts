@@ -4,16 +4,11 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
+import { baseNameNoExt } from '@sefer/markdown';
 import type { NoteSummary, TagCount } from '../api.ts';
 
-function baseNameNoExt(p: string): string {
-  const slash = p.lastIndexOf('/');
-  const base = slash >= 0 ? p.slice(slash + 1) : p;
-  return base.replace(/\.md$/i, '');
-}
-
-export function createSeferCompletions(getNotes: () => NoteSummary[], getTags: () => TagCount[]) {
-  function wikiLinkSource(context: CompletionContext): CompletionResult | null {
+export function createWikiLinkSource(getNotes: () => NoteSummary[]) {
+  return function wikiLinkSource(context: CompletionContext): CompletionResult | null {
     const match = context.matchBefore(/\[\[[^[\]\r\n]*/);
     if (!match) return null;
     const query = match.text.slice(2).toLowerCase();
@@ -39,9 +34,11 @@ export function createSeferCompletions(getNotes: () => NoteSummary[], getTags: (
       options,
       filter: false,
     };
-  }
+  };
+}
 
-  function tagSource(context: CompletionContext): CompletionResult | null {
+export function createTagSource(getTags: () => TagCount[]) {
+  return function tagSource(context: CompletionContext): CompletionResult | null {
     const match = context.matchBefore(/(?:^|\s)#[\p{L}\p{N}_/-]*/u);
     if (!match) return null;
     const hashOffset = match.text.indexOf('#');
@@ -61,10 +58,12 @@ export function createSeferCompletions(getNotes: () => NoteSummary[], getTags: (
       options,
       filter: false,
     };
-  }
+  };
+}
 
+export function createSeferCompletions(getNotes: () => NoteSummary[], getTags: () => TagCount[]) {
   return autocompletion({
-    override: [wikiLinkSource, tagSource],
+    override: [createWikiLinkSource(getNotes), createTagSource(getTags)],
     activateOnTyping: true,
   });
 }

@@ -69,7 +69,7 @@ function reindex() {
   const config = loadConfig();
   const db = openDb(path.join(config.DATA_DIR, 'sefer.db'));
   const indexer = createIndexer(db, config.VAULT_DIR);
-  indexer.reindexAll();
+  indexer.rebuildAll();
   const count = indexer.listNotes().length;
   db.close();
   console.log(`Índice reconstruído: ${count} nota(s).`);

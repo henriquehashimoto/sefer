@@ -298,53 +298,71 @@ export function GlobalGraphView({ onSelectNote, onCreateNote }: GlobalGraphViewP
                   <code className="font-mono">path:Projetos</code> para colorir grupos.
                 </p>
               ) : (
-                <ul className="space-y-1.5">
+                <ul className="space-y-2">
                   {groups.map((group, idx) => (
-                    <li key={group.id} className="flex items-center gap-1">
-                      <input
-                        type="color"
-                        aria-label={`Cor do grupo ${idx + 1}`}
-                        value={group.color}
-                        onChange={(e) => updateGroup(group.id, { color: e.target.value })}
-                        className="h-6 w-6 shrink-0 cursor-pointer rounded border border-line bg-transparent p-0.5"
-                      />
-                      <input
-                        type="text"
-                        aria-label={`Regra do grupo ${idx + 1}`}
-                        placeholder="tag:sefer ou path:Daily"
-                        value={group.query}
-                        onChange={(e) => updateGroup(group.id, { query: e.target.value })}
-                        className="min-w-0 flex-1 rounded border border-line bg-bg px-2 py-1 text-xs text-fg outline-none focus:border-accent"
-                      />
-                      <button
-                        type="button"
-                        title="Subir prioridade"
-                        aria-label={`Subir grupo ${idx + 1}`}
-                        disabled={idx === 0}
-                        onClick={() => moveGroup(idx, -1)}
-                        className="rounded p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
-                      >
-                        <ArrowUp size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Descer prioridade"
-                        aria-label={`Descer grupo ${idx + 1}`}
-                        disabled={idx === groups.length - 1}
-                        onClick={() => moveGroup(idx, 1)}
-                        className="rounded p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
-                      >
-                        <ArrowDown size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Remover grupo"
-                        aria-label={`Remover grupo ${idx + 1}`}
-                        onClick={() => removeGroup(group.id)}
-                        className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                    <li key={group.id} className="space-y-1">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="color"
+                          aria-label={`Cor do grupo ${idx + 1}`}
+                          value={group.color}
+                          onChange={(e) => updateGroup(group.id, { color: e.target.value })}
+                          className="h-6 w-6 shrink-0 cursor-pointer rounded border border-line bg-transparent p-0.5"
+                        />
+                        <input
+                          type="text"
+                          aria-label={`Regra do grupo ${idx + 1}`}
+                          placeholder="tag:sefer ou path:Daily"
+                          value={group.query}
+                          onChange={(e) => updateGroup(group.id, { query: e.target.value })}
+                          className="min-w-0 flex-1 rounded border border-line bg-bg px-2 py-1 text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <button
+                          type="button"
+                          title="Subir prioridade"
+                          aria-label={`Subir grupo ${idx + 1}`}
+                          disabled={idx === 0}
+                          onClick={() => moveGroup(idx, -1)}
+                          className="rounded p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
+                        >
+                          <ArrowUp size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Descer prioridade"
+                          aria-label={`Descer grupo ${idx + 1}`}
+                          disabled={idx === groups.length - 1}
+                          onClick={() => moveGroup(idx, 1)}
+                          className="rounded p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
+                        >
+                          <ArrowDown size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Remover grupo"
+                          aria-label={`Remover grupo ${idx + 1}`}
+                          onClick={() => removeGroup(group.id)}
+                          className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1 pl-7">
+                        {GROUP_COLOR_PRESETS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            aria-label={`Aplicar cor ${preset} ao grupo ${idx + 1}`}
+                            onClick={() => updateGroup(group.id, { color: preset })}
+                            style={{ backgroundColor: preset }}
+                            className={`h-3.5 w-3.5 rounded-full border ${
+                              group.color.toLowerCase() === preset
+                                ? 'border-fg scale-110'
+                                : 'border-line'
+                            }`}
+                          />
+                        ))}
+                      </div>
                     </li>
                   ))}
                 </ul>

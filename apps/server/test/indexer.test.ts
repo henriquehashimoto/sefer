@@ -68,6 +68,14 @@ test('search usa FTS5 ignorando acentos e retorna snippets', () => {
   // Busca por prefixo também funciona
   const prefix = indexer.search('markd');
   expect(prefix.map((r) => r.path)).toEqual(['Projetos/Sefer.md']);
+
+  // Fallback por caminho/pasta e substring no meio da palavra
+  expect(indexer.search('Receitas/').map((r) => r.path)).toEqual(['Receitas/Pao.md']);
+  expect(indexer.search('ueijo').map((r) => r.path)).toEqual(['Receitas/Pao.md']);
+
+  // rebuildAll limpa e reconstrói o índice mantendo os mesmos resultados
+  indexer.rebuildAll();
+  expect(indexer.listNotes()).toHaveLength(2);
 });
 
 test('indexFile e removeFile atualizam incrementalmente e re-resolvem links', () => {

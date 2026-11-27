@@ -86,7 +86,9 @@ const iconButton = 'rounded-md p-2 text-muted hover:bg-hover hover:text-fg';
 export function AppShell({ onLogout }: { onLogout: () => void }) {
   const [mainView, setMainView] = useState<MainView>('notes');
   const [leftTab, setLeftTab] = useState<LeftTab>('files');
-  const [leftOpen, setLeftOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 768,
+  );
   const [rightOpen, setRightOpen] = useState(true);
   const [livePreview, setLivePreview] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -470,23 +472,39 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         </button>
       </nav>
 
-      {/* Painel esquerdo: Árvore de arquivos ou Busca */}
+      {/* Painel esquerdo: Drawer no mobile e coluna fixa no desktop */}
       {leftOpen && mainView === 'notes' && (
-        <aside className="w-64 shrink-0 border-r border-line bg-bg-alt">
-          {leftTab === 'files' ? (
-            <FileTree
-              tree={tree}
-              activePath={activePath}
-              onSelect={(p) => void openNote(p)}
-              onCreateNote={() => void handleCreateNote()}
-              onCreateFolder={() => void handleCreateFolder()}
-              onRenameNote={(p) => void handleRenameNote(p)}
-              onDeleteNote={(p) => void handleDeleteNote(p)}
-            />
-          ) : (
-            <SearchPanel onSelect={(p) => void openNote(p)} />
-          )}
-        </aside>
+        <>
+          <button
+            type="button"
+            aria-label="Fechar barra lateral"
+            onClick={() => setLeftOpen(false)}
+            className="fixed inset-0 left-12 z-20 bg-black/35 md:hidden"
+          />
+          <aside className="fixed inset-y-0 left-12 z-30 w-64 shrink-0 border-r border-line bg-bg-alt shadow-xl md:static md:z-auto md:shadow-none">
+            {leftTab === 'files' ? (
+              <FileTree
+                tree={tree}
+                activePath={activePath}
+                onSelect={(p) => {
+                  if (window.innerWidth < 768) setLeftOpen(false);
+                  void openNote(p);
+                }}
+                onCreateNote={() => void handleCreateNote()}
+                onCreateFolder={() => void handleCreateFolder()}
+                onRenameNote={(p) => void handleRenameNote(p)}
+                onDeleteNote={(p) => void handleDeleteNote(p)}
+              />
+            ) : (
+              <SearchPanel
+                onSelect={(p) => {
+                  if (window.innerWidth < 768) setLeftOpen(false);
+                  void openNote(p);
+                }}
+              />
+            )}
+          </aside>
+        </>
       )}
 
       {/* Área central */}
@@ -556,7 +574,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
                   title="Alternar painel direito"
                   aria-label="Alternar painel direito"
                   onClick={() => setRightOpen((v) => !v)}
-                  className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
+                  className="hidden rounded p-1 text-muted hover:bg-hover hover:text-fg lg:inline-flex"
                 >
                   <PanelRight size={16} />
                 </button>

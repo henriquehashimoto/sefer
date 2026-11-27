@@ -1,3 +1,4 @@
+import { stripMd } from '@sefer/markdown';
 import {
   ChevronDown,
   ChevronRight,
@@ -15,15 +16,11 @@ type FileTreeProps = {
   tree: TreeNode[];
   activePath: string | null;
   onSelect: (path: string) => void;
-  onCreateNote: (folderPath?: string) => void;
+  onCreateNote: () => void;
   onCreateFolder: () => void;
   onRenameNote: (path: string) => void;
   onDeleteNote: (path: string) => void;
 };
-
-function stripMd(name: string) {
-  return name.replace(/\.md$/i, '');
-}
 
 function TreeBranch({
   nodes,
