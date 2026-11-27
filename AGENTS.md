@@ -20,3 +20,17 @@ Design: docs/plans/2026-11-27-sefer-design.md. Planos por fase: docs/plans/.
 - Nunca commitar `.env`, `data/` ou `dev-vault/`.
 - Nada de dependência nova sem necessidade clara; prefira a plataforma (`node:sqlite`, `node:crypto`).
 - Cada fase termina com `pnpm check` e `pnpm e2e` passando e para para a aprovação do usuário.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues (`henriquehashimoto/sefer`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root, created lazily). See `docs/agents/domain.md`.
