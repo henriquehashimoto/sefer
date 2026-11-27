@@ -392,15 +392,54 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
       });
     }
 
-    for (const edge of edges) {
-      const src = nodesById.get(edge.source);
-      const tgt = nodesById.get(edge.target);
+    let finalNodes = nodesById;
+    let finalEdges = edges;
+
+    if (options.center) {
+      if (!nodesById.has(options.center)) {
+        return { nodes: [], edges: [] };
+      }
+      const maxDepth = Math.min(3, Math.max(1, Math.trunc(options.depth ?? 1)));
+      const adj = new Map<string, string[]>();
+      for (const edge of edges) {
+        const sList = adj.get(edge.source) ?? [];
+        sList.push(edge.target);
+        adj.set(edge.source, sList);
+        const tList = adj.get(edge.target) ?? [];
+        tList.push(edge.source);
+        adj.set(edge.target, tList);
+      }
+
+      const visited = new Set<string>([options.center]);
+      const queue: { id: string; dist: number }[] = [{ id: options.center, dist: 0 }];
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        if (!cur || cur.dist >= maxDepth) continue;
+        for (const neighbor of adj.get(cur.id) ?? []) {
+          if (!visited.has(neighbor)) {
+            visited.add(neighbor);
+            queue.push({ id: neighbor, dist: cur.dist + 1 });
+          }
+        }
+      }
+
+      finalNodes = new Map<string, GraphNode>();
+      for (const id of visited) {
+        const node = nodesById.get(id);
+        if (node) finalNodes.set(id, { ...node, degree: 0 });
+      }
+      finalEdges = edges.filter((e) => visited.has(e.source) && visited.has(e.target));
+    }
+
+    for (const edge of finalEdges) {
+      const src = finalNodes.get(edge.source);
+      const tgt = finalNodes.get(edge.target);
       if (src) src.degree += 1;
       if (tgt) tgt.degree += 1;
     }
 
-    const nodes = [...nodesById.values()].sort((a, b) => COLLATOR.compare(a.id, b.id));
-    return { nodes, edges };
+    const nodes = [...finalNodes.values()].sort((a, b) => COLLATOR.compare(a.id, b.id));
+    return { nodes, edges: finalEdges };
   }
 
   return {

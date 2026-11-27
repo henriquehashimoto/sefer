@@ -97,6 +97,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
 
   const [activePath, setActivePath] = useState<string | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
+  const [graphRevision, setGraphRevision] = useState(0);
   const [initialContent, setInitialContent] = useState('');
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
@@ -128,6 +129,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     setTree(treeRes.tree);
     setNotes(notesRes.notes);
     setTags(tagsRes.tags);
+    setGraphRevision((r) => r + 1);
     const blPath = pathForBacklinks ?? activePathRef.current;
     if (blPath) {
       fetchBacklinks(blPath)
@@ -616,10 +618,16 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         )}
       </main>
 
-      {/* Painel direito: Backlinks */}
+      {/* Painel direito: Grafo local e Backlinks */}
       {rightOpen && mainView === 'notes' && (
         <div className="hidden lg:flex">
-          <BacklinksPanel backlinks={backlinks} onSelect={(p) => void openNote(p)} />
+          <BacklinksPanel
+            activePath={activePath}
+            graphRevision={graphRevision}
+            backlinks={backlinks}
+            onSelect={(p) => void openNote(p)}
+            onCreateNote={(name) => void handleCreateNote(name)}
+          />
         </div>
       )}
 

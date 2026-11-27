@@ -137,3 +137,48 @@ test('GET /api/graph inclui links para notas não criadas ignorando anexos e res
   expect(withoutUnresolved.nodes.every((n) => n.exists)).toBe(true);
   expect(withoutUnresolved.edges).toEqual([]);
 });
+
+test('GET /api/graph?center=&depth= retorna subgrafo local por BFS não-direcionado e rejeita path inválido', async () => {
+  const { req } = await authClient();
+
+  await req('/api/note?path=A.md', {
+    method: 'PUT',
+    body: JSON.stringify({ content: '# A\n\n[[B]]', baseHash: null }),
+  });
+  await req('/api/note?path=B.md', {
+    method: 'PUT',
+    body: JSON.stringify({ content: '# B\n\n[[C]]', baseHash: null }),
+  });
+  await req('/api/note?path=C.md', {
+    method: 'PUT',
+    body: JSON.stringify({ content: '# C\n\n[[D]]', baseHash: null }),
+  });
+  await req('/api/note?path=D.md', {
+    method: 'PUT',
+    body: JSON.stringify({ content: '# D', baseHash: null }),
+  });
+
+  // Path traversal -> 400
+  expect((await req('/api/graph?center=../fora.md')).status).toBe(400);
+
+  // Profundidade 1 a partir de B -> A, B, C (tanto entrada A->B quanto saída B->C)
+  const d1 = (await (await req('/api/graph?center=B.md&depth=1')).json()) as {
+    nodes: { id: string; degree: number }[];
+    edges: { source: string; target: string }[];
+  };
+  expect(d1.nodes.map((n) => `${n.id}:${n.degree}`)).toEqual(['A.md:1', 'B.md:2', 'C.md:1']);
+  expect(d1.edges).toHaveLength(2);
+
+  // Profundidade 2 a partir de B -> inclui D também
+  const d2 = (await (await req('/api/graph?center=B.md&depth=2')).json()) as {
+    nodes: { id: string }[];
+  };
+  expect(d2.nodes.map((n) => n.id)).toEqual(['A.md', 'B.md', 'C.md', 'D.md']);
+
+  // Nota inexistente -> grafo vazio
+  const missing = (await (await req('/api/graph?center=NaoExiste.md&depth=1')).json()) as {
+    nodes: unknown[];
+    edges: unknown[];
+  };
+  expect(missing).toEqual({ nodes: [], edges: [] });
+});

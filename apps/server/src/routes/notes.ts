@@ -59,7 +59,20 @@ export function registerNoteRoutes(app: Hono, vaultDir: string, indexer: Indexer
 
   app.get('/api/graph', (c) => {
     const includeUnresolved = c.req.query('unresolved') !== 'false';
-    return c.json(indexer.getGraph({ includeUnresolved }));
+    const rawCenter = c.req.query('center');
+    const rawDepth = c.req.query('depth');
+    const parsedDepth = rawDepth ? Number(rawDepth) : undefined;
+    const depth =
+      parsedDepth !== undefined && Number.isFinite(parsedDepth)
+        ? Math.min(3, Math.max(1, Math.trunc(parsedDepth)))
+        : undefined;
+
+    try {
+      const center = rawCenter ? normalizeNotePath(rawCenter) : undefined;
+      return c.json(indexer.getGraph({ includeUnresolved, center, depth }));
+    } catch (err) {
+      return handleVaultError(c, err);
+    }
   });
 
   app.get('/api/search', (c) => {
