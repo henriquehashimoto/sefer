@@ -54,6 +54,40 @@ const WindowQuery = z
   .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
   .refine((w) => Date.parse(w.to) > Date.parse(w.from));
 
+const DateTime = z.iso.datetime({ offset: true });
+const EventBody = z
+  .object({
+    calendarId: z.string().min(1).max(300),
+    title: z.string().trim().min(1).max(1024),
+    description: z.string().max(8192).default(''),
+    allDay: z.boolean(),
+    start: z.string(),
+    end: z.string(),
+  })
+  .refine((e) =>
+    e.allDay
+      ? z.iso.date().safeParse(e.start).success &&
+        z.iso.date().safeParse(e.end).success &&
+        e.end > e.start
+      : DateTime.safeParse(e.start).success &&
+        DateTime.safeParse(e.end).success &&
+        Date.parse(e.end) > Date.parse(e.start),
+  );
+type EventBody = z.infer<typeof EventBody>;
+
+// No PATCH, o campo do outro formato vai como null para o Google apagá-lo (dia inteiro ↔ horário).
+const gTime = (allDay: boolean, value: string, clearOther: boolean) =>
+  allDay
+    ? { date: value, ...(clearOther ? { dateTime: null } : {}) }
+    : { dateTime: value, ...(clearOther ? { date: null } : {}) };
+
+const toGoogleEvent = (e: EventBody, clearOther = false) => ({
+  summary: e.title,
+  description: e.description,
+  start: gTime(e.allDay, e.start, clearOther),
+  end: gTime(e.allDay, e.end, clearOther),
+});
+
 const enc = encodeURIComponent;
 const CACHED_WINDOWS = 20;
 
@@ -132,6 +166,20 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
       if (err instanceof GoogleUnavailableError && cachedCalendars) {
         return c.json({ calendars: cachedCalendars, stale: true });
       }
+      return handleGoogleError(c, err);
+    }
+  });
+
+  app.post('/api/calendar/events', async (c) => {
+    const body = EventBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      const created = await google.api<GEvent>(`/calendars/${enc(body.data.calendarId)}/events`, {
+        method: 'POST',
+        body: JSON.stringify(toGoogleEvent(body.data)),
+      });
+      return c.json({ event: toEvent(body.data.calendarId, created) });
+    } catch (err) {
       return handleGoogleError(c, err);
     }
   });

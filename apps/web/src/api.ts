@@ -241,3 +241,8 @@ export const fetchCalendarEvents = (from: string, to: string) =>
   request<{ events: CalendarEvent[]; stale: boolean }>(
     `/api/calendar/events?${new URLSearchParams({ from, to })}`,
   );
+export const createCalendarEvent = (input: EventInput) =>
+  request<{ event: CalendarEvent }>('/api/calendar/events', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });

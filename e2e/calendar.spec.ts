@@ -90,3 +90,51 @@ test('com o Google fora do ar mostra o cache desatualizado, e com token revogado
   await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reconectar' })).toBeHidden();
 });
+
+const isoDay = (offsetDays: number) => {
+  const d = new Date(Date.now() + offsetDays * 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+test('cria eventos clicando num dia e arrastando um intervalo de horário', async ({ page }) => {
+  await openConnectedCalendar(page);
+  const calendar = page.getByTestId('calendar');
+
+  // Clique num dia (visão de mês) → evento de dia inteiro.
+  const day = isoDay(2);
+  await calendar.locator(`.fc-daygrid-day[data-date="${day}"] .fc-daygrid-day-frame`).click();
+  const dialog = page.getByRole('dialog', { name: 'Novo evento' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Início')).toHaveValue(day);
+  await expect(dialog.getByLabel('Fim')).toHaveValue(day);
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Informe um título.');
+  await dialog.getByLabel('Título').fill('Aniversário da Ana');
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(calendar.getByText('Aniversário da Ana')).toBeVisible();
+
+  // Arrastar das 14:00 às 15:30 (visão de semana) → evento com horário.
+  await page.getByRole('button', { name: 'Semana', exact: true }).click();
+  const today = isoDay(0);
+  const column = await calendar.locator(`.fc-timegrid-col[data-date="${today}"]`).boundingBox();
+  const from = await calendar.locator('.fc-timegrid-slot-lane[data-time="14:00:00"]').boundingBox();
+  const to = await calendar.locator('.fc-timegrid-slot-lane[data-time="15:00:00"]').boundingBox();
+  if (!column || !from || !to) throw new Error('grade da semana não renderizou');
+  const x = column.x + column.width / 2;
+  await page.mouse.move(x, from.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(x, to.y + to.height - 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(dialog.getByLabel('Início')).toHaveValue(`${today}T14:00`);
+  await expect(dialog.getByLabel('Fim')).toHaveValue(`${today}T15:30`);
+  await dialog.getByLabel('Título').fill('Revisão de código');
+  await dialog.getByLabel('Agenda').selectOption({ label: 'Trabalho' });
+  await dialog.getByRole('button', { name: 'Salvar' }).click();
+  await expect(calendar.getByText('Revisão de código')).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await expect(calendar.getByText('Aniversário da Ana')).toBeVisible();
+  await expect(calendar.getByText('Revisão de código')).toBeVisible();
+});

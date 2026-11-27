@@ -1,4 +1,4 @@
-import type { DatesSetArg, EventInput as FcEventInput } from '@fullcalendar/core';
+import type { DateSelectArg, DatesSetArg, EventInput as FcEventInput } from '@fullcalendar/core';
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
@@ -9,9 +9,13 @@ import {
   ApiError,
   type Calendar,
   type CalendarEvent,
+  createCalendarEvent,
+  type EventInput,
   fetchCalendarEvents,
   fetchCalendars,
 } from '../api.ts';
+import { draftFromSelection, type EventDraft } from './draft.ts';
+import { EventModal } from './EventModal.tsx';
 
 type Range = { from: string; to: string };
 
@@ -28,6 +32,7 @@ export function CalendarBoard({
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [range, setRange] = useState<Range | null>(null);
   const [stale, setStale] = useState(false);
+  const [draft, setDraft] = useState<EventDraft | null>(null);
 
   useEffect(() => {
     fetchCalendars()
@@ -80,6 +85,36 @@ export function CalendarBoard({
     );
   }
 
+  const upsert = (event: CalendarEvent) =>
+    setEvents((prev) => [
+      ...prev.filter((e) => !(e.id === event.id && e.calendarId === event.calendarId)),
+      event,
+    ]);
+
+  /** Erro de escrita: reconexão vai para o aviso global; o resto vira mensagem para quem chamou. */
+  const writeError = (err: unknown, fallback: string) => {
+    if (err instanceof ApiError && err.code === 'google_reauth_required') onGoogleError(err);
+    return new Error(googleErrorMessage(err, fallback));
+  };
+
+  async function handleSave(input: EventInput) {
+    try {
+      upsert((await createCalendarEvent(input)).event);
+      setDraft(null);
+    } catch (err) {
+      throw writeError(err, 'Não foi possível salvar o evento.');
+    }
+  }
+
+  const handleSelect = (arg: DateSelectArg) => {
+    arg.view.calendar.unselect();
+    const target =
+      calendars.find((c) => c.primary && !hidden.has(c.id)) ??
+      calendars.find((c) => !hidden.has(c.id)) ??
+      calendars[0];
+    if (target) setDraft(draftFromSelection(arg.start, arg.end, arg.allDay, target.id));
+  };
+
   const handleDatesSet = (arg: DatesSetArg) => {
     const next = { from: arg.start.toISOString(), to: arg.end.toISOString() };
     setRange((prev) => (prev?.from === next.from && prev.to === next.to ? prev : next));
@@ -124,8 +159,18 @@ export function CalendarBoard({
           nowIndicator
           events={fcEvents}
           datesSet={handleDatesSet}
+          selectable
+          select={handleSelect}
         />
       </div>
+      {draft && (
+        <EventModal
+          draft={draft}
+          calendars={calendars}
+          onSave={handleSave}
+          onClose={() => setDraft(null)}
+        />
+      )}
     </div>
   );
 }

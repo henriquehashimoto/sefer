@@ -114,3 +114,97 @@ test('com o refresh token revogado, pede reconexão e volta a funcionar ao recon
   await connect();
   expect((await json(WEEK)).status).toBe(200);
 });
+
+const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
+
+test('cria evento com horário e de dia inteiro na agenda escolhida', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+
+  const timed = await json(
+    '/api/calendar/events',
+    post({
+      calendarId: WORK_CALENDAR,
+      title: 'Planejamento',
+      description: 'Q1',
+      allDay: false,
+      start: '2026-11-30T14:00:00-03:00',
+      end: '2026-11-30T15:30:00-03:00',
+    }),
+  );
+  expect(timed.status).toBe(200);
+  expect(timed.body.event).toMatchObject({
+    calendarId: WORK_CALENDAR,
+    title: 'Planejamento',
+    description: 'Q1',
+    allDay: false,
+    start: '2026-11-30T14:00:00-03:00',
+    end: '2026-11-30T15:30:00-03:00',
+    recurring: false,
+  });
+  expect(google.state.events.get(WORK_CALENDAR)?.at(-1)).toMatchObject({
+    summary: 'Planejamento',
+    start: { dateTime: '2026-11-30T14:00:00-03:00' },
+  });
+
+  const allDay = await json(
+    '/api/calendar/events',
+    post({
+      calendarId: FAKE_EMAIL,
+      title: 'Viagem',
+      allDay: true,
+      start: '2026-12-01',
+      end: '2026-12-03',
+    }),
+  );
+  expect(allDay.body.event).toMatchObject({ allDay: true, start: '2026-12-01', end: '2026-12-03' });
+  expect(google.state.events.get(FAKE_EMAIL)?.at(-1)).toMatchObject({
+    start: { date: '2026-12-01' },
+    end: { date: '2026-12-03' },
+  });
+
+  const week = await json('/api/calendar/events?from=2026-11-29T00:00:00Z&to=2026-12-06T00:00:00Z');
+  const titles = (week.body.events as Array<{ title: string }>).map((e) => e.title);
+  expect(titles).toEqual(expect.arrayContaining(['Planejamento', 'Viagem']));
+});
+
+test('recusa evento sem título, com fim antes do início ou com datas inválidas', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const base = {
+    calendarId: FAKE_EMAIL,
+    title: 'X',
+    allDay: false,
+    start: '2026-11-30T14:00:00-03:00',
+    end: '2026-11-30T15:00:00-03:00',
+  };
+  const before = google.state.events.get(FAKE_EMAIL)?.length;
+  for (const bad of [
+    { ...base, title: '   ' },
+    { ...base, end: '2026-11-30T13:00:00-03:00' },
+    { ...base, end: base.start },
+    { ...base, allDay: true },
+    { ...base, allDay: true, start: '2026-12-02', end: '2026-12-01' },
+    { ...base, start: 'amanhã' },
+  ]) {
+    expect((await json('/api/calendar/events', post(bad))).status).toBe(400);
+  }
+  expect(google.state.events.get(FAKE_EMAIL)?.length).toBe(before);
+});
+
+test('falha de escrita com o Google fora do ar devolve erro claro', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  google.state.mode = 'down';
+  const res = await json(
+    '/api/calendar/events',
+    post({
+      calendarId: FAKE_EMAIL,
+      title: 'Offline',
+      allDay: true,
+      start: '2026-12-01',
+      end: '2026-12-02',
+    }),
+  );
+  expect(res).toEqual({ status: 503, body: { error: 'google_unavailable' } });
+});
