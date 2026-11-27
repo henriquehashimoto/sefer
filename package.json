@@ -1,0 +1,28 @@
+{
+  "name": "sefer",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
+    "test": "vitest run",
+    "e2e": "pnpm --filter @sefer/web build && playwright test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "sefer": "node --env-file-if-exists=.env apps/server/src/cli.ts",
+    "dev:vault": "node scripts/dev-vault.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
