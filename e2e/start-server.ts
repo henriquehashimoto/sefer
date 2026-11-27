@@ -4,7 +4,8 @@ import path from 'node:path';
 import { hashPassword } from '../apps/server/src/auth/password.ts';
 import { saveUser } from '../apps/server/src/auth/users.ts';
 import { openDb } from '../apps/server/src/db.ts';
-import { E2E_PASSWORD, E2E_PORT, E2E_SECRET } from './constants.ts';
+import { serveFakeGoogle } from '../apps/server/test/fake-google.ts';
+import { E2E_GOOGLE_URL, E2E_PASSWORD, E2E_PORT, E2E_SECRET } from './constants.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'sefer-e2e-'));
 const dataDir = path.join(dir, 'data');
@@ -19,7 +20,13 @@ Object.assign(process.env, {
   DATA_DIR: dataDir,
   VAULT_DIR: vaultDir,
   WEB_DIST: path.resolve(import.meta.dirname, '../apps/web/dist'),
+  GOOGLE_CLIENT_ID: 'e2e-client',
+  GOOGLE_CLIENT_SECRET: 'e2e-secret',
+  GOOGLE_TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'),
+  GOOGLE_BASE_URL: E2E_GOOGLE_URL,
 });
+
+serveFakeGoogle(Number(new URL(E2E_GOOGLE_URL).port));
 
 const db = openDb(path.join(dataDir, 'sefer.db'));
 saveUser(db, { passwordHash: await hashPassword(E2E_PASSWORD), totpSecret: E2E_SECRET });

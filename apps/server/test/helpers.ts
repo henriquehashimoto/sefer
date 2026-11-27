@@ -12,7 +12,15 @@ import { createIndexer } from '../src/index/indexer.ts';
 export const PASSWORD = 'senha-de-teste-forte';
 export const SECRET = 'JBSWY3DPEHPK3PXP';
 
-export async function setupApp({ withUser = true } = {}) {
+export async function setupApp({
+  withUser = true,
+  env = {},
+  fetch,
+}: {
+  withUser?: boolean;
+  env?: Record<string, string>;
+  fetch?: typeof globalThis.fetch;
+} = {}) {
   const vaultDir = mkdtempSync(path.join(tmpdir(), 'sefer-app-vault-'));
   const db = openDb(':memory:');
   const indexer = createIndexer(db, vaultDir);
@@ -27,8 +35,9 @@ export async function setupApp({ withUser = true } = {}) {
   const app = createApp({
     db,
     indexer,
-    config: loadConfig({ NODE_ENV: 'test', VAULT_DIR: vaultDir }),
+    config: loadConfig({ NODE_ENV: 'test', VAULT_DIR: vaultDir, ...env }),
     now: clock.now,
+    fetch,
   });
   const validCode = (offsetMs = 0) => generateTotp(base32Decode(SECRET), clock.now() + offsetMs);
   const login = (password = PASSWORD, code = validCode()) =>

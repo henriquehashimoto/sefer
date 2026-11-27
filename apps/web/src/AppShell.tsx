@@ -44,6 +44,7 @@ import {
   updateSettings,
   type VaultSettings,
 } from './api.ts';
+import { CalendarView } from './calendar/CalendarView.tsx';
 import { BacklinksPanel } from './components/BacklinksPanel.tsx';
 import { ConflictModal, type ConflictState } from './components/ConflictModal.tsx';
 import { FileTree } from './components/FileTree.tsx';
@@ -109,8 +110,18 @@ function resolveTargetToPath(target: string, notes: NoteSummary[]): string | nul
 
 const iconButton = 'rounded-md p-2 text-muted hover:bg-hover hover:text-fg';
 
+// Retorno do OAuth do Google: o servidor redireciona para /?view=calendar[&google_error=...].
+function readOAuthReturn() {
+  const q = new URLSearchParams(window.location.search);
+  return q.get('view') === 'calendar' ? { error: q.get('google_error') } : null;
+}
+
 export function AppShell({ onLogout }: { onLogout: () => void }) {
-  const [mainView, setMainView] = useState<MainView>('notes');
+  const [oauthReturn] = useState(readOAuthReturn);
+  const [mainView, setMainView] = useState<MainView>(oauthReturn ? 'calendar' : 'notes');
+  useEffect(() => {
+    if (oauthReturn) window.history.replaceState(null, '', window.location.pathname);
+  }, [oauthReturn]);
   const [leftTab, setLeftTab] = useState<LeftTab>('files');
   const [leftOpen, setLeftOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth >= 768,
@@ -437,11 +448,11 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   }, [refreshMetadata, showToast]);
 
   const openNote = useCallback(
-    async (notePath: string, pushHistory = true) => {
+    async (notePath: string, pushHistory = true, showNotes = true) => {
       if (dirtyRef.current) {
         await persistCurrent();
       }
-      setMainView('notes');
+      if (showNotes) setMainView('notes');
       try {
         const file = await fetchNote(notePath);
         setActivePath(file.path);
@@ -477,9 +488,9 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     void refreshMetadata(null).then((loadedTree) => {
       const hasWelcome = loadedTree.some((n) => n.type === 'file' && n.path === 'Bem-vindo.md');
       const initial = hasWelcome ? 'Bem-vindo.md' : firstFileInTree(loadedTree);
-      if (initial) void openNote(initial);
+      if (initial) void openNote(initial, true, !oauthReturn);
     });
-  }, [openNote, refreshMetadata]);
+  }, [openNote, refreshMetadata, oauthReturn]);
 
   // Atalhos globais: Cmd/Ctrl+O ou Cmd/Ctrl+K (Quick Switcher), Cmd/Ctrl+Shift+F (Busca)
   useEffect(() => {
@@ -895,12 +906,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             onCreateNote={(name) => void handleCreateNote(name)}
           />
         ) : (
-          <div className="grid flex-1 place-items-center p-8 text-center">
-            <div className="space-y-2">
-              <h1 className="font-reading text-3xl">Calendário</h1>
-              <p className="text-sm text-muted">Chega na F4 integrado ao Google Agenda.</p>
-            </div>
-          </div>
+          <CalendarView connectError={oauthReturn?.error} />
         )}
       </main>
 

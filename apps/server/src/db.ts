@@ -53,6 +53,12 @@ const MIGRATIONS = [
      body,
      tokenize='unicode61 remove_diacritics 2'
    );`,
+  `create table google_account (
+     account_id text primary key,
+     email text not null,
+     tokens text not null,
+     updated_at integer not null
+   );`,
 ];
 
 export function openDb(file: string): Db {

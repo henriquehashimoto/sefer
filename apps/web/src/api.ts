@@ -212,3 +212,26 @@ export const deleteSnippet = (name: string) =>
   request<{ ok: true }>(`/api/snippets/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
+
+export type GoogleStatus = { configured: boolean; connected: boolean; email: string | null };
+
+export type Calendar = { id: string; name: string; color: string; primary: boolean };
+
+export type CalendarEvent = {
+  id: string;
+  calendarId: string;
+  title: string;
+  description: string;
+  allDay: boolean;
+  /** `AAAA-MM-DD` em eventos de dia inteiro (fim exclusivo); ISO 8601 com fuso nos demais. */
+  start: string;
+  end: string;
+  recurring: boolean;
+};
+
+export type EventInput = Omit<CalendarEvent, 'id' | 'recurring'>;
+
+export const fetchGoogleStatus = () => request<GoogleStatus>('/api/google/status');
+export const disconnectGoogle = () =>
+  request<{ ok: true }>('/api/google/disconnect', { method: 'POST' });
+export const GOOGLE_CONNECT_URL = '/api/google/connect';

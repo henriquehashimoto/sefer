@@ -17,7 +17,9 @@ import { verifyTotp } from './auth/totp.ts';
 import { getUser } from './auth/users.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { createGoogleClient } from './google/service.ts';
 import { createIndexer, type Indexer } from './index/indexer.ts';
+import { registerCalendarRoutes } from './routes/calendar.ts';
 import { registerNoteRoutes } from './routes/notes.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
 
@@ -26,9 +28,16 @@ const LoginBody = z.object({
   code: z.string().regex(/^\d{6}$/),
 });
 
-export type AppDeps = { db: Db; config: Config; indexer?: Indexer; now?: () => number };
+export type AppDeps = {
+  db: Db;
+  config: Config;
+  indexer?: Indexer;
+  now?: () => number;
+  /** fetch usado para falar com o Google (injetável nos testes). */
+  fetch?: typeof globalThis.fetch;
+};
 
-export function createApp({ db, config, indexer, now = Date.now }: AppDeps) {
+export function createApp({ db, config, indexer, now = Date.now, fetch }: AppDeps) {
   const app = new Hono();
   const noteIndexer = indexer ?? createIndexer(db, config.VAULT_DIR);
   const loginLimiter = createRateLimiter({ max: 5, windowMs: 15 * 60_000 });
@@ -77,6 +86,7 @@ export function createApp({ db, config, indexer, now = Date.now }: AppDeps) {
   app.get('/api/me', (c) => c.json({ ok: true }));
   registerNoteRoutes(app, config.VAULT_DIR, noteIndexer);
   registerSettingsRoutes(app, config.VAULT_DIR);
+  registerCalendarRoutes(app, createGoogleClient({ db, config, fetch, now }));
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   if (config.WEB_DIST) {

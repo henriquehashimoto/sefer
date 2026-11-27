@@ -11,6 +11,12 @@ const EnvSchema = z.object({
   DATA_DIR: z.string().default('data'),
   VAULT_DIR: z.string().default('dev-vault'),
   WEB_DIST: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+  // 32 bytes em base64 (openssl rand -base64 32): cifra os tokens do Google no disco.
+  GOOGLE_TOKEN_KEY: z.string().min(1).optional(),
+  // Só para testes: aponta OAuth e Calendar API para um Google falso.
+  GOOGLE_BASE_URL: z.url().optional(),
 });
 
 export type Config = z.infer<typeof EnvSchema>;
