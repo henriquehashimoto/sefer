@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+:root {
+  --background-primary: #fbf9f4;
+  --background-secondary: #f3efe6;
+  --background-modifier-border: #e2dccf;
+  --text-normal: #2a2723;
+  --text-muted: #7a7368;
+  --text-error: #b3261e;
+  --interactive-accent: #8c5a2b;
+  --font-text: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-interface: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background-primary: #1c1b19;
+    --background-secondary: #242320;
+    --background-modifier-border: #34322e;
+    --text-normal: #e8e4dc;
+    --text-muted: #9c968b;
+    --text-error: #f2b8b5;
+    --interactive-accent: #d29a5f;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--background-primary);
+  --color-bg-alt: var(--background-secondary);
+  --color-line: var(--background-modifier-border);
+  --color-fg: var(--text-normal);
+  --color-muted: var(--text-muted);
+  --color-danger: var(--text-error);
+  --color-accent: var(--interactive-accent);
+  --font-reading: var(--font-text);
+  --font-ui: var(--font-interface);
+}
+
+body {
+  font-family: var(--font-interface);
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
