@@ -65,7 +65,7 @@ App web de gestão de conhecimento pessoal no estilo Obsidian, hospedado numa VP
   - `apps/server`: backend
   - `packages/markdown`: parser compartilhado (links, tags, frontmatter)
 - **Frontend:** React + Vite, CodeMirror 6 (editor com live preview), FullCalendar (calendário), Sigma.js + graphology (grafo em WebGL), Tailwind CSS
-- **Backend:** Node 26 rodando TypeScript direto (type stripping, sem etapa de build), Hono, `node:sqlite` nativo (FTS5 confirmado, sem dependência nativa), chokidar (watcher do vault), `googleapis`, argon2 (`@node-rs/argon2`), TOTP próprio sobre `node:crypto` (validado com os vetores da RFC 6238)
+- **Backend:** Node 26 rodando TypeScript direto (type stripping, sem etapa de build), Hono, `node:sqlite` nativo (FTS5 confirmado, sem dependência nativa), chokidar (watcher do vault), `fetch` direto nas APIs REST do Google (sem `googleapis`, decidido na F4), argon2 (`@node-rs/argon2`), TOTP próprio sobre `node:crypto` (validado com os vetores da RFC 6238)
 - **Lint/format:** Biome
 - **Parser Markdown:** remark/unified, com plugins para `[[wikilinks]]`, `#tags` e frontmatter
 - **Infra:** Caddy (HTTPS automático) na frente do backend, Docker Compose, backup do vault via git push para um repositório privado
@@ -163,7 +163,7 @@ Mac (opcional): ~/vault ◄── Syncthing/git ──► /vault
 | F2 Grafo | Grafo global e local com filtros |
 | F3 Temas | Sistema de temas e snippets, claro/escuro, um tema padrão bem acabado |
 | F4 Agenda | OAuth do Google, visões do calendário, CRUD de eventos |
-| F5 Ligações | Nota por evento, daily notes, notas de evento no grafo |
+| F5 Ligações | Nota por evento, daily notes, notas de evento no grafo, mini calendário no painel direito (clicar num dia abre a daily note) |
 | Depois | Sintaxe `@data`, PWA, Tauri |
 
 Cada fase entrega algo usável. A partir da F1, o app já substitui o Obsidian nas notas do dia a dia.
