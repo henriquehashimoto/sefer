@@ -30,11 +30,13 @@ export type ColorScheme = z.infer<typeof ColorSchemeSchema>;
 export const VaultSettingsSchema = z.object({
   colorScheme: ColorSchemeSchema.default('system'),
   theme: z.string().min(1).max(80).nullable().default(null),
+  enabledSnippets: z.array(z.string().min(1).max(80)).default([]),
 });
 
 export const VaultSettingsPatchSchema = z.object({
   colorScheme: ColorSchemeSchema.optional(),
   theme: z.string().min(1).max(80).nullable().optional(),
+  enabledSnippets: z.array(z.string().min(1).max(80)).optional(),
 });
 
 export type VaultSettings = z.infer<typeof VaultSettingsSchema>;
@@ -50,6 +52,7 @@ export type CssAssetKind = 'themes' | 'snippets';
 export const DEFAULT_VAULT_SETTINGS: VaultSettings = {
   colorScheme: 'system',
   theme: null,
+  enabledSnippets: [],
 };
 
 const SEFER_DIR = '.sefer';
@@ -157,10 +160,16 @@ export function updateSettings(vaultDir: string, patch: VaultSettingsPatch): Vau
         ? null
         : normalizeCssAssetName(patch.theme).name;
 
+  const nextSnippets =
+    patch.enabledSnippets === undefined
+      ? current.enabledSnippets
+      : Array.from(new Set(patch.enabledSnippets.map((item) => normalizeCssAssetName(item).name)));
+
   const merged = VaultSettingsSchema.parse({
     ...current,
     ...(patch.colorScheme !== undefined ? { colorScheme: patch.colorScheme } : {}),
     theme: nextTheme,
+    enabledSnippets: nextSnippets,
   });
   writeAtomicFile(filePath, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;
@@ -227,6 +236,13 @@ export function deleteCssAsset(vaultDir: string, kind: CssAssetKind, rawName: st
     const settings = readSettings(vaultDir);
     if (settings.theme === name) {
       updateSettings(vaultDir, { theme: null });
+    }
+  } else if (kind === 'snippets') {
+    const settings = readSettings(vaultDir);
+    if (settings.enabledSnippets.includes(name)) {
+      updateSettings(vaultDir, {
+        enabledSnippets: settings.enabledSnippets.filter((s) => s !== name),
+      });
     }
   }
 }

@@ -72,6 +72,7 @@ export type ColorScheme = 'system' | 'light' | 'dark';
 export type VaultSettings = {
   colorScheme: ColorScheme;
   theme: string | null;
+  enabledSnippets: string[];
 };
 
 export type CssAsset = {
@@ -183,5 +184,26 @@ export const saveTheme = (name: string, css: string) =>
 
 export const deleteTheme = (name: string) =>
   request<{ ok: true }>(`/api/themes/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  });
+
+export const fetchSnippets = () => request<{ snippets: CssAsset[] }>('/api/snippets');
+
+export async function fetchSnippetCss(name: string): Promise<string> {
+  const res = await fetch(`/api/snippets/${encodeURIComponent(name)}`);
+  if (!res.ok) {
+    throw new ApiError(res.status, res.status === 404 ? 'not_found' : 'unknown');
+  }
+  return res.text();
+}
+
+export const saveSnippet = (name: string, css: string) =>
+  request<{ snippet: CssAsset }>(`/api/snippets/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ css }),
+  });
+
+export const deleteSnippet = (name: string) =>
+  request<{ ok: true }>(`/api/snippets/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });

@@ -94,4 +94,40 @@ export function registerSettingsRoutes(app: Hono, vaultDir: string) {
       return handleSettingsError(c, err);
     }
   });
+
+  app.get('/api/snippets', (c) => {
+    try {
+      return c.json({ snippets: listCssAssets(vaultDir, 'snippets') });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.get('/api/snippets/:name', (c) => {
+    try {
+      return cssResponse(readCssAsset(vaultDir, 'snippets', c.req.param('name')));
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.put('/api/snippets/:name', async (c) => {
+    const parsed = PutCssBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      const snippet = writeCssAsset(vaultDir, 'snippets', c.req.param('name'), parsed.data.css);
+      return c.json({ snippet });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.delete('/api/snippets/:name', (c) => {
+    try {
+      deleteCssAsset(vaultDir, 'snippets', c.req.param('name'));
+      return c.json({ ok: true });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
 }

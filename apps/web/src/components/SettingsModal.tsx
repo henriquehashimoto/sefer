@@ -1,5 +1,5 @@
-import { Check, Monitor, Moon, Sun, Trash2, Upload, X } from 'lucide-react';
-import { type ChangeEvent, useEffect, useRef } from 'react';
+import { Check, Monitor, Moon, Pencil, Plus, Sun, Trash2, Upload, X } from 'lucide-react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import type { ColorScheme, CssAsset } from '../api.ts';
 
 type SettingsModalProps = {
@@ -7,10 +7,16 @@ type SettingsModalProps = {
   colorScheme: ColorScheme;
   activeTheme?: string | null;
   themes?: CssAsset[];
+  snippets?: CssAsset[];
+  enabledSnippets?: string[];
   onChangeColorScheme: (mode: ColorScheme) => void;
   onSelectTheme?: (name: string | null) => void;
   onUploadTheme?: (name: string, css: string) => void;
   onDeleteTheme?: (name: string) => void;
+  onToggleSnippet?: (name: string, enabled: boolean) => void;
+  onSaveSnippet?: (name: string, css: string) => Promise<void> | void;
+  onLoadSnippetCss?: (name: string) => Promise<string>;
+  onDeleteSnippet?: (name: string) => void;
   onClose: () => void;
 };
 
@@ -20,21 +26,38 @@ const MODES: { value: ColorScheme; label: string; icon: typeof Monitor }[] = [
   { value: 'dark', label: 'Escuro', icon: Moon },
 ];
 
+type SnippetEditorState = {
+  mode: 'create' | 'edit';
+  name: string;
+  css: string;
+};
+
 export function SettingsModal({
   open,
   colorScheme,
   activeTheme = null,
   themes = [],
+  snippets = [],
+  enabledSnippets = [],
   onChangeColorScheme,
   onSelectTheme,
   onUploadTheme,
   onDeleteTheme,
+  onToggleSnippet,
+  onSaveSnippet,
+  onLoadSnippetCss,
+  onDeleteSnippet,
   onClose,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [editor, setEditor] = useState<SnippetEditorState | null>(null);
+  const [savingSnippet, setSavingSnippet] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setEditor(null);
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -55,6 +78,29 @@ export function SettingsModal({
     if (!name) return;
     const css = await file.text();
     onUploadTheme(name, css);
+  }
+
+  async function handleEditSnippet(name: string) {
+    if (!onLoadSnippetCss) return;
+    try {
+      const css = await onLoadSnippetCss(name);
+      setEditor({ mode: 'edit', name, css });
+    } catch {
+      // Erro reportado pelo chamador
+    }
+  }
+
+  async function handleSubmitSnippet() {
+    if (!editor || !onSaveSnippet) return;
+    const cleanName = editor.name.trim();
+    if (!cleanName) return;
+    setSavingSnippet(true);
+    try {
+      await onSaveSnippet(cleanName, editor.css);
+      setEditor(null);
+    } finally {
+      setSavingSnippet(false);
+    }
   }
 
   return (
@@ -198,6 +244,137 @@ export function SettingsModal({
                 );
               })}
             </ul>
+          </section>
+
+          <section className="space-y-3 border-t border-line pt-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-fg">CSS Snippets</h3>
+                <p className="text-xs text-muted">
+                  Ajustes pontuais aplicados após o tema ativo, salvos em{' '}
+                  <code>.sefer/snippets/</code>.
+                </p>
+              </div>
+              {onSaveSnippet && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditor({
+                      mode: 'create',
+                      name: '',
+                      css: ':root {\n  /* Suas variáveis ou regras CSS */\n}\n',
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-bg-alt px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-hover"
+                >
+                  <Plus size={13} />
+                  <span>Novo snippet</span>
+                </button>
+              )}
+            </div>
+
+            {editor && (
+              <div className="space-y-2.5 rounded-lg border border-line bg-bg-alt p-3">
+                <div className="space-y-1">
+                  <label htmlFor="snippet-name" className="block text-xs font-medium text-muted">
+                    Nome do snippet
+                  </label>
+                  <input
+                    id="snippet-name"
+                    type="text"
+                    value={editor.name}
+                    disabled={editor.mode === 'edit'}
+                    placeholder="ex.: leitura-ampla"
+                    onChange={(e) =>
+                      setEditor((cur) => (cur ? { ...cur, name: e.target.value } : cur))
+                    }
+                    className="w-full rounded-md border border-line bg-bg px-2.5 py-1.5 text-sm text-fg disabled:opacity-60"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="snippet-css" className="block text-xs font-medium text-muted">
+                    CSS do snippet
+                  </label>
+                  <textarea
+                    id="snippet-css"
+                    rows={5}
+                    value={editor.css}
+                    onChange={(e) =>
+                      setEditor((cur) => (cur ? { ...cur, css: e.target.value } : cur))
+                    }
+                    className="w-full rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-xs text-fg"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditor(null)}
+                    className="rounded-md border border-line px-3 py-1 text-xs text-muted hover:bg-hover hover:text-fg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingSnippet || !editor.name.trim()}
+                    onClick={() => void handleSubmitSnippet()}
+                    className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-bg disabled:opacity-50"
+                  >
+                    Salvar snippet
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {snippets.length === 0 ? (
+              <p className="text-xs text-muted">Nenhum snippet encontrado em .sefer/snippets/.</p>
+            ) : (
+              <ul className="space-y-1.5" aria-label="Snippets disponíveis">
+                {snippets.map((snippet) => {
+                  const enabled = enabledSnippets.includes(snippet.name);
+                  return (
+                    <li
+                      key={snippet.name}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-line bg-bg-alt px-3 py-2"
+                    >
+                      <label className="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-fg">
+                        <input
+                          type="checkbox"
+                          aria-label={`Ativar snippet ${snippet.name}`}
+                          checked={enabled}
+                          onChange={(e) => onToggleSnippet?.(snippet.name, e.target.checked)}
+                          className="h-4 w-4 accent-[var(--interactive-accent)]"
+                        />
+                        <span className="truncate font-medium">{snippet.name}</span>
+                      </label>
+                      <div className="flex items-center gap-1">
+                        {onLoadSnippetCss && (
+                          <button
+                            type="button"
+                            aria-label={`Editar snippet ${snippet.name}`}
+                            title={`Editar snippet ${snippet.name}`}
+                            onClick={() => void handleEditSnippet(snippet.name)}
+                            className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        )}
+                        {onDeleteSnippet && (
+                          <button
+                            type="button"
+                            aria-label={`Excluir snippet ${snippet.name}`}
+                            title={`Excluir snippet ${snippet.name}`}
+                            onClick={() => onDeleteSnippet(snippet.name)}
+                            className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
         </div>
       </div>

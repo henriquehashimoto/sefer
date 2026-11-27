@@ -66,6 +66,25 @@ export function applyThemeCss(css: string | null): void {
   notifyThemeChange();
 }
 
+export type SnippetStyleEntry = {
+  name: string;
+  css: string;
+};
+
+export function applySnippetStyles(entries: SnippetStyleEntry[]): void {
+  if (typeof document === 'undefined') return;
+  for (const el of document.head.querySelectorAll('style[data-sefer-snippet]')) {
+    el.remove();
+  }
+  for (const entry of entries) {
+    const style = document.createElement('style');
+    style.setAttribute('data-sefer-snippet', entry.name);
+    style.textContent = entry.css;
+    document.head.appendChild(style);
+  }
+  notifyThemeChange();
+}
+
 export function watchSystemColorScheme(onChange: (prefersDark: boolean) => void): () => void {
   if (typeof window === 'undefined' || !window.matchMedia) return () => {};
   const mq = window.matchMedia('(prefers-color-scheme: dark)');

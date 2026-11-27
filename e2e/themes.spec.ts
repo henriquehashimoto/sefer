@@ -46,4 +46,28 @@ test('alternar modo claro/escuro nas configurações atualiza classes CSS e pers
   await page.getByRole('button', { name: 'Configurações' }).click();
   await page.getByRole('button', { name: 'Sefer (Padrão)' }).click();
   await expect(page.locator('html')).toHaveCSS('--background-primary', '#fbf9f4');
+
+  // #8: Ativar snippet da fixture (leitura-ampla), criar snippet que sobrescreve o tema floresta e persistir
+  await page.getByLabel('Ativar snippet leitura-ampla').check();
+  await expect(page.locator('html')).toHaveCSS('--file-line-width', '58rem');
+
+  await page.getByRole('button', { name: 'floresta', exact: true }).click();
+  await expect(page.locator('html')).toHaveCSS('--interactive-accent', '#2d6a4f');
+
+  await page.getByRole('button', { name: 'Novo snippet' }).click();
+  await page.getByLabel('Nome do snippet').fill('destaque-azul');
+  await page
+    .getByLabel('CSS do snippet')
+    .fill(':root.theme-light { --interactive-accent: #1d4ed8; }');
+  await page.getByRole('button', { name: 'Salvar snippet' }).click();
+  // Snippet sobrescreve o tema ativo floresta
+  await expect(page.locator('html')).toHaveCSS('--interactive-accent', '#1d4ed8');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveCSS('--file-line-width', '58rem');
+  await expect(page.locator('html')).toHaveCSS('--interactive-accent', '#1d4ed8');
+
+  await page.getByRole('button', { name: 'Configurações' }).click();
+  await page.getByRole('button', { name: 'Excluir snippet destaque-azul' }).click();
+  await expect(page.locator('html')).toHaveCSS('--interactive-accent', '#2d6a4f');
 });

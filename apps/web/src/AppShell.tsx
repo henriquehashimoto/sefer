@@ -21,11 +21,14 @@ import {
   type CssAsset,
   createFolder,
   deleteNote,
+  deleteSnippet,
   deleteTheme,
   fetchBacklinks,
   fetchNote,
   fetchNotes,
   fetchSettings,
+  fetchSnippetCss,
+  fetchSnippets,
   fetchTags,
   fetchThemeCss,
   fetchThemes,
@@ -34,6 +37,7 @@ import {
   type NoteSummary,
   renameNote,
   saveNote,
+  saveSnippet,
   saveTheme,
   type TagCount,
   type TreeNode,
@@ -48,7 +52,12 @@ import { SearchPanel } from './components/SearchPanel.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
 import { GlobalGraphView } from './graph/GlobalGraphView.tsx';
-import { applyColorScheme, applyThemeCss, watchSystemColorScheme } from './theme/manager.ts';
+import {
+  applyColorScheme,
+  applySnippetStyles,
+  applyThemeCss,
+  watchSystemColorScheme,
+} from './theme/manager.ts';
 
 type LeftTab = 'files' | 'search';
 type MainView = 'notes' | 'graph' | 'calendar';
@@ -105,8 +114,14 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   const [livePreview, setLivePreview] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settings, setSettings] = useState<VaultSettings>({ colorScheme: 'system', theme: null });
+  const [settings, setSettings] = useState<VaultSettings>({
+    colorScheme: 'system',
+    theme: null,
+    enabledSnippets: [],
+  });
   const [themes, setThemes] = useState<CssAsset[]>([]);
+  const [snippets, setSnippets] = useState<CssAsset[]>([]);
+  const [snippetRevision, setSnippetRevision] = useState(0);
 
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
@@ -138,10 +153,11 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   useEffect(() => {
-    Promise.all([fetchSettings(), fetchThemes()])
-      .then(([settingsRes, themesRes]) => {
+    Promise.all([fetchSettings(), fetchThemes(), fetchSnippets()])
+      .then(([settingsRes, themesRes, snippetsRes]) => {
         setSettings(settingsRes.settings);
         setThemes(themesRes.themes);
+        setSnippets(snippetsRes.snippets);
       })
       .catch(() => {});
   }, []);
@@ -171,6 +187,33 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       cancelled = true;
     };
   }, [settings.theme]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: snippetRevision força recarga após editar um snippet ativo
+  useEffect(() => {
+    let cancelled = false;
+    if (settings.enabledSnippets.length === 0) {
+      applySnippetStyles([]);
+      return;
+    }
+    Promise.all(
+      settings.enabledSnippets.map(async (name) => {
+        try {
+          const css = await fetchSnippetCss(name);
+          return { name, css };
+        } catch {
+          return null;
+        }
+      }),
+    ).then((loaded) => {
+      if (cancelled) return;
+      applySnippetStyles(
+        loaded.filter((item): item is { name: string; css: string } => item !== null),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.enabledSnippets, snippetRevision]);
 
   const handleChangeColorScheme = useCallback(
     async (colorScheme: ColorScheme) => {
@@ -229,6 +272,76 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         showToast(`Tema "${name}" excluído.`);
       } catch {
         showToast('Não foi possível excluir o tema.');
+      }
+    },
+    [showToast],
+  );
+
+  const handleToggleSnippet = useCallback(
+    async (name: string, enabled: boolean) => {
+      const next = enabled
+        ? Array.from(new Set([...settings.enabledSnippets, name]))
+        : settings.enabledSnippets.filter((s) => s !== name);
+      setSettings((prev) => ({ ...prev, enabledSnippets: next }));
+      try {
+        const res = await updateSettings({ enabledSnippets: next });
+        setSettings(res.settings);
+      } catch {
+        showToast('Não foi possível atualizar os snippets.');
+      }
+    },
+    [settings.enabledSnippets, showToast],
+  );
+
+  const handleSaveSnippet = useCallback(
+    async (name: string, css: string) => {
+      try {
+        const saved = await saveSnippet(name, css);
+        const list = await fetchSnippets();
+        setSnippets(list.snippets);
+        if (!settings.enabledSnippets.includes(saved.snippet.name)) {
+          const res = await updateSettings({
+            enabledSnippets: [...settings.enabledSnippets, saved.snippet.name],
+          });
+          setSettings(res.settings);
+        } else {
+          setSnippetRevision((r) => r + 1);
+        }
+        showToast(`Snippet "${saved.snippet.name}" salvo.`);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 413) {
+          showToast('Snippet excede o limite de 512 KB.');
+        } else {
+          showToast('Não foi possível salvar o snippet.');
+        }
+        throw err;
+      }
+    },
+    [settings.enabledSnippets, showToast],
+  );
+
+  const handleLoadSnippetCss = useCallback(
+    async (name: string) => {
+      try {
+        return await fetchSnippetCss(name);
+      } catch {
+        showToast('Não foi possível carregar o snippet.');
+        throw new Error('snippet_load_failed');
+      }
+    },
+    [showToast],
+  );
+
+  const handleDeleteSnippet = useCallback(
+    async (name: string) => {
+      try {
+        await deleteSnippet(name);
+        const [list, settingsRes] = await Promise.all([fetchSnippets(), fetchSettings()]);
+        setSnippets(list.snippets);
+        setSettings(settingsRes.settings);
+        showToast(`Snippet "${name}" excluído.`);
+      } catch {
+        showToast('Não foi possível excluir o snippet.');
       }
     },
     [showToast],
@@ -783,10 +896,16 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         colorScheme={settings.colorScheme}
         activeTheme={settings.theme}
         themes={themes}
+        snippets={snippets}
+        enabledSnippets={settings.enabledSnippets}
         onChangeColorScheme={(mode) => void handleChangeColorScheme(mode)}
         onSelectTheme={(name) => void handleSelectTheme(name)}
         onUploadTheme={(name, css) => void handleUploadTheme(name, css)}
         onDeleteTheme={(name) => void handleDeleteTheme(name)}
+        onToggleSnippet={(name, enabled) => void handleToggleSnippet(name, enabled)}
+        onSaveSnippet={handleSaveSnippet}
+        onLoadSnippetCss={handleLoadSnippetCss}
+        onDeleteSnippet={(name) => void handleDeleteSnippet(name)}
         onClose={() => setSettingsOpen(false)}
       />
 

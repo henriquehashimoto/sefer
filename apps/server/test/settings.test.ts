@@ -39,6 +39,7 @@ test('GET /api/settings requires auth and returns default settings when file is 
     settings: {
       colorScheme: 'system',
       theme: null,
+      enabledSnippets: [],
     },
   });
   expect(existsSync(path.join(vaultDir, '.sefer', 'settings.json'))).toBe(false);
@@ -62,6 +63,7 @@ test('PUT /api/settings validates input, writes .sefer/settings.json atomically,
     settings: {
       colorScheme: 'dark',
       theme: null,
+      enabledSnippets: [],
     },
   });
 
@@ -73,6 +75,7 @@ test('PUT /api/settings validates input, writes .sefer/settings.json atomically,
     settings: {
       colorScheme: 'dark',
       theme: null,
+      enabledSnippets: [],
     },
   });
 
@@ -95,6 +98,7 @@ test('GET /api/settings falls back to defaults when settings.json is corrupted',
     settings: {
       colorScheme: 'system',
       theme: null,
+      enabledSnippets: [],
     },
   });
 });
@@ -203,4 +207,47 @@ test('custom themes API rejects invalid names, oversized payloads, and symlink e
   );
 
   expect((await req('/api/themes/escape')).status).toBe(400);
+});
+
+test('CSS snippets API lists, creates, edits, serves, persists enabled list, and cleans up on delete', async () => {
+  const { req, vaultDir } = await authClient();
+
+  expect(await (await req('/api/snippets')).json()).toEqual({ snippets: [] });
+
+  const css1 = ':root { --file-line-width: 58rem; }';
+  const put1 = await req('/api/snippets/leitura-ampla', {
+    method: 'PUT',
+    body: JSON.stringify({ css: css1 }),
+  });
+  expect(put1.status).toBe(200);
+  expect(readFileSync(path.join(vaultDir, '.sefer', 'snippets', 'leitura-ampla.css'), 'utf8')).toBe(
+    css1,
+  );
+
+  const get1 = await req('/api/snippets/leitura-ampla');
+  expect(get1.status).toBe(200);
+  expect(get1.headers.get('content-type')).toContain('text/css');
+  expect(get1.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(await get1.text()).toBe(css1);
+
+  // Enable snippet (with duplicate to verify deduplication)
+  const enableRes = await req('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ enabledSnippets: ['leitura-ampla', 'leitura-ampla'] }),
+  });
+  expect(enableRes.status).toBe(200);
+  expect(
+    ((await enableRes.json()) as { settings: { enabledSnippets: string[] } }).settings
+      .enabledSnippets,
+  ).toEqual(['leitura-ampla']);
+
+  // Deleting snippet removes it from enabledSnippets as well
+  const delRes = await req('/api/snippets/leitura-ampla', { method: 'DELETE' });
+  expect(delRes.status).toBe(200);
+
+  const afterDel = (await (await req('/api/settings')).json()) as {
+    settings: { enabledSnippets: string[] };
+  };
+  expect(afterDel.settings.enabledSnippets).toEqual([]);
+  expect((await req('/api/snippets/leitura-ampla')).status).toBe(404);
 });
