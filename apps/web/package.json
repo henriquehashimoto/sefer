@@ -8,7 +8,14 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
     "@sefer/markdown": "workspace:*",
+    "codemirror": "^6.0.2",
     "lucide-react": "^1.82.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { hashPassword } from '../apps/server/src/auth/password.ts';
@@ -8,6 +8,8 @@ import { E2E_PASSWORD, E2E_PORT, E2E_SECRET } from './constants.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'sefer-e2e-'));
 const dataDir = path.join(dir, 'data');
+const vaultDir = path.join(dir, 'vault');
+cpSync(path.resolve(import.meta.dirname, '../fixtures/vault'), vaultDir, { recursive: true });
 
 Object.assign(process.env, {
   NODE_ENV: 'test',
@@ -15,7 +17,7 @@ Object.assign(process.env, {
   PORT: String(E2E_PORT),
   PUBLIC_ORIGIN: `http://127.0.0.1:${E2E_PORT}`,
   DATA_DIR: dataDir,
-  VAULT_DIR: path.join(dir, 'vault'),
+  VAULT_DIR: vaultDir,
   WEB_DIST: path.resolve(import.meta.dirname, '../apps/web/dist'),
 });
 

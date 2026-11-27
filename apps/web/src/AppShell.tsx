@@ -1,32 +1,461 @@
-import { CalendarDays, FileText, LogOut, Search, Waypoints } from 'lucide-react';
-import { logout } from './api.ts';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Code2,
+  Command,
+  Eye,
+  FileText,
+  LogOut,
+  PanelLeft,
+  PanelRight,
+  Search,
+  Waypoints,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ApiError,
+  type Backlink,
+  createFolder,
+  deleteNote,
+  fetchBacklinks,
+  fetchNote,
+  fetchNotes,
+  fetchTags,
+  fetchTree,
+  logout,
+  type NoteSummary,
+  renameNote,
+  saveNote,
+  type TagCount,
+  type TreeNode,
+} from './api.ts';
+import { BacklinksPanel } from './components/BacklinksPanel.tsx';
+import { ConflictModal, type ConflictState } from './components/ConflictModal.tsx';
+import { FileTree } from './components/FileTree.tsx';
+import { QuickSwitcher } from './components/QuickSwitcher.tsx';
+import { SearchPanel } from './components/SearchPanel.tsx';
+import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
 
-const VIEWS = [
-  { id: 'notes', label: 'Notas', icon: FileText },
-  { id: 'search', label: 'Busca', icon: Search },
-  { id: 'graph', label: 'Grafo', icon: Waypoints },
-  { id: 'calendar', label: 'Calendário', icon: CalendarDays },
-] as const;
+type LeftTab = 'files' | 'search';
+type MainView = 'notes' | 'graph' | 'calendar';
+type SaveStatus = 'saved' | 'dirty' | 'saving' | 'conflict' | 'error';
 
-const iconButton = 'rounded-md p-2 text-muted hover:bg-bg hover:text-fg';
+const STATUS_LABEL: Record<SaveStatus, string> = {
+  saved: 'Salvo',
+  dirty: 'Não salvo',
+  saving: 'Salvando…',
+  conflict: 'Conflito',
+  error: 'Erro ao salvar',
+};
+
+function ensureMd(raw: string): string {
+  const cleaned = raw.trim().replace(/^\/+/, '');
+  return cleaned.toLowerCase().endsWith('.md') ? cleaned : `${cleaned}.md`;
+}
+
+function firstFileInTree(nodes: TreeNode[]): string | null {
+  for (const n of nodes) {
+    if (n.type === 'file') return n.path;
+  }
+  for (const n of nodes) {
+    if (n.type === 'folder') {
+      const found = firstFileInTree(n.children);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function resolveTargetToPath(target: string, notes: NoteSummary[]): string | null {
+  const clean = target.replace(/\.md$/i, '').toLowerCase();
+  const byFull = notes.find((n) => n.path.replace(/\.md$/i, '').toLowerCase() === clean);
+  if (byFull) return byFull.path;
+  const byBase = notes.find((n) => {
+    const base = (n.path.split('/').pop() ?? n.path).replace(/\.md$/i, '').toLowerCase();
+    return base === clean;
+  });
+  if (byBase) return byBase.path;
+  const byAlias = notes.find((n) => n.aliases.some((a) => a.toLowerCase() === clean));
+  return byAlias?.path ?? null;
+}
+
+const iconButton = 'rounded-md p-2 text-muted hover:bg-hover hover:text-fg';
 
 export function AppShell({ onLogout }: { onLogout: () => void }) {
+  const [mainView, setMainView] = useState<MainView>('notes');
+  const [leftTab, setLeftTab] = useState<LeftTab>('files');
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [livePreview, setLivePreview] = useState(true);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+
+  const [tree, setTree] = useState<TreeNode[]>([]);
+  const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [tags, setTags] = useState<TagCount[]>([]);
+
+  const [activePath, setActivePath] = useState<string | null>(null);
+  const [editorVersion, setEditorVersion] = useState(0);
+  const [initialContent, setInitialContent] = useState('');
+  const [backlinks, setBacklinks] = useState<Backlink[]>([]);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [history, setHistory] = useState<string[]>([]);
+  const [historyIdx, setHistoryIdx] = useState(-1);
+
+  const currentContentRef = useRef('');
+  const baseHashRef = useRef<string | null>(null);
+  const activePathRef = useRef<string | null>(null);
+  activePathRef.current = activePath;
+  const dirtyRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initializedRef = useRef(false);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3500);
+  }, []);
+
+  const refreshMetadata = useCallback(async (pathForBacklinks?: string | null) => {
+    const [treeRes, notesRes, tagsRes] = await Promise.all([
+      fetchTree(),
+      fetchNotes(),
+      fetchTags(),
+    ]);
+    setTree(treeRes.tree);
+    setNotes(notesRes.notes);
+    setTags(tagsRes.tags);
+    const blPath = pathForBacklinks ?? activePathRef.current;
+    if (blPath) {
+      fetchBacklinks(blPath)
+        .then((r) => setBacklinks(r.backlinks))
+        .catch(() => setBacklinks([]));
+    } else {
+      setBacklinks([]);
+    }
+    return treeRes.tree;
+  }, []);
+
+  const persistCurrent = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const targetPath = activePathRef.current;
+    if (!targetPath || !dirtyRef.current) return;
+
+    const contentToSave = currentContentRef.current;
+    setSaveStatus('saving');
+    try {
+      const saved = await saveNote(targetPath, contentToSave, baseHashRef.current);
+      if (activePathRef.current === targetPath) {
+        baseHashRef.current = saved.hash;
+        if (currentContentRef.current === contentToSave) {
+          dirtyRef.current = false;
+          setSaveStatus('saved');
+        }
+      }
+      await refreshMetadata(targetPath);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setSaveStatus('conflict');
+        setConflict({
+          path: targetPath,
+          localContent: contentToSave,
+          diskContent: String(err.body.currentContent ?? ''),
+          diskHash: String(err.body.currentHash ?? ''),
+        });
+      } else {
+        setSaveStatus('error');
+        showToast('Erro ao salvar a nota.');
+      }
+    }
+  }, [refreshMetadata, showToast]);
+
+  const openNote = useCallback(
+    async (notePath: string, pushHistory = true) => {
+      if (dirtyRef.current) {
+        await persistCurrent();
+      }
+      setMainView('notes');
+      try {
+        const file = await fetchNote(notePath);
+        setActivePath(file.path);
+        activePathRef.current = file.path;
+        currentContentRef.current = file.content;
+        baseHashRef.current = file.hash;
+        dirtyRef.current = false;
+        setInitialContent(file.content);
+        setEditorVersion((v) => v + 1);
+        setSaveStatus('saved');
+        if (pushHistory) {
+          setHistory((prev) => {
+            const sliced = prev.slice(0, historyIdx + 1);
+            if (sliced[sliced.length - 1] === file.path) return sliced;
+            const next = [...sliced, file.path];
+            setHistoryIdx(next.length - 1);
+            return next;
+          });
+        }
+        const bl = await fetchBacklinks(file.path);
+        setBacklinks(bl.backlinks);
+      } catch {
+        showToast(`Não foi possível abrir ${notePath}.`);
+      }
+    },
+    [historyIdx, persistCurrent, showToast],
+  );
+
+  // Carga inicial
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    void refreshMetadata(null).then((loadedTree) => {
+      const hasWelcome = loadedTree.some((n) => n.type === 'file' && n.path === 'Bem-vindo.md');
+      const initial = hasWelcome ? 'Bem-vindo.md' : firstFileInTree(loadedTree);
+      if (initial) void openNote(initial);
+    });
+  }, [openNote, refreshMetadata]);
+
+  // Atalhos globais: Cmd/Ctrl+O ou Cmd/Ctrl+K (Quick Switcher), Cmd/Ctrl+Shift+F (Busca)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'k')
+      ) {
+        e.preventDefault();
+        setSwitcherOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setLeftTab('search');
+        setLeftOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleEditorChange = useCallback(
+    (nextContent: string) => {
+      currentContentRef.current = nextContent;
+      dirtyRef.current = true;
+      setSaveStatus('dirty');
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        void persistCurrent();
+      }, 800);
+    },
+    [persistCurrent],
+  );
+
+  const handleCreateNote = useCallback(
+    async (rawName?: string) => {
+      const input = rawName ?? window.prompt('Nome da nova nota (ex.: Ideias ou Projetos/Nova):');
+      if (!input?.trim()) return;
+      const notePath = ensureMd(input);
+      const title = (notePath.split('/').pop() ?? notePath).replace(/\.md$/i, '');
+      try {
+        await saveNote(notePath, `# ${title}\n\n`, null);
+        await refreshMetadata(notePath);
+        await openNote(notePath);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          await openNote(notePath);
+        } else {
+          showToast('Não foi possível criar a nota.');
+        }
+      }
+    },
+    [openNote, refreshMetadata, showToast],
+  );
+
+  async function handleCreateFolder() {
+    const input = window.prompt('Nome da nova pasta (ex.: Estudos/2026):');
+    if (!input?.trim()) return;
+    try {
+      await createFolder(input.trim());
+      await refreshMetadata();
+    } catch {
+      showToast('Nome de pasta inválido.');
+    }
+  }
+
+  async function handleRenameNote(fromPath: string) {
+    const suggested = fromPath.replace(/\.md$/i, '');
+    const input = window.prompt('Novo caminho/nome da nota:', suggested);
+    if (!input?.trim()) return;
+    const toPath = ensureMd(input);
+    if (toPath === fromPath) return;
+    if (dirtyRef.current && activePathRef.current === fromPath) {
+      await persistCurrent();
+    }
+    try {
+      const res = await renameNote(fromPath, toPath);
+      await refreshMetadata(res.path);
+      if (activePathRef.current === fromPath) {
+        await openNote(res.path, false);
+      }
+      if (res.updatedPaths.length > 0) {
+        showToast(`Links atualizados em ${res.updatedPaths.length} nota(s).`);
+      }
+    } catch {
+      showToast('Não foi possível renomear a nota.');
+    }
+  }
+
+  async function handleDeleteNote(targetPath: string) {
+    if (!window.confirm(`Mover "${targetPath}" para a lixeira (.trash)?`)) return;
+    try {
+      await deleteNote(targetPath);
+      const nextTree = await refreshMetadata(
+        activePathRef.current === targetPath ? null : activePathRef.current,
+      );
+      if (activePathRef.current === targetPath) {
+        const nextFile = firstFileInTree(nextTree);
+        if (nextFile) {
+          await openNote(nextFile, false);
+        } else {
+          setActivePath(null);
+          activePathRef.current = null;
+          setBacklinks([]);
+        }
+      }
+    } catch {
+      showToast('Não foi possível excluir a nota.');
+    }
+  }
+
+  const handleOpenWikiLink = useCallback(
+    async (target: string) => {
+      const resolved = resolveTargetToPath(target, notes);
+      if (resolved) {
+        await openNote(resolved);
+        return;
+      }
+      await handleCreateNote(target);
+    },
+    [handleCreateNote, notes, openNote],
+  );
+
+  async function handleResolveKeepLocal() {
+    if (!conflict) return;
+    try {
+      const saved = await saveNote(conflict.path, conflict.localContent, conflict.diskHash);
+      baseHashRef.current = saved.hash;
+      dirtyRef.current = false;
+      setSaveStatus('saved');
+      setConflict(null);
+      await refreshMetadata(conflict.path);
+    } catch {
+      showToast('Não foi possível sobrescrever. Tente novamente.');
+    }
+  }
+
+  function handleResolveUseDisk() {
+    if (!conflict) return;
+    currentContentRef.current = conflict.diskContent;
+    baseHashRef.current = conflict.diskHash;
+    dirtyRef.current = false;
+    setInitialContent(conflict.diskContent);
+    setEditorVersion((v) => v + 1);
+    setSaveStatus('saved');
+    setConflict(null);
+  }
+
   async function handleLogout() {
+    if (dirtyRef.current) await persistCurrent();
     await logout().catch(() => {});
     onLogout();
   }
 
+  function goBack() {
+    if (historyIdx <= 0) return;
+    const prevPath = history[historyIdx - 1];
+    if (!prevPath) return;
+    setHistoryIdx(historyIdx - 1);
+    void openNote(prevPath, false);
+  }
+
+  function goForward() {
+    if (historyIdx >= history.length - 1) return;
+    const nextPath = history[historyIdx + 1];
+    if (!nextPath) return;
+    setHistoryIdx(historyIdx + 1);
+    void openNote(nextPath, false);
+  }
+
   return (
-    <div className="flex h-screen bg-bg text-fg">
+    <div className="flex h-screen overflow-hidden bg-bg text-fg">
+      {/* Barra de ícones à esquerda */}
       <nav
         aria-label="Navegação principal"
-        className="flex w-12 flex-col items-center gap-1 border-r border-line bg-bg-alt py-3"
+        className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-line bg-bg-alt py-3"
       >
-        {VIEWS.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" title={label} aria-label={label} className={iconButton}>
-            <Icon size={18} />
-          </button>
-        ))}
+        <button
+          type="button"
+          title="Alternar barra lateral"
+          aria-label="Alternar barra lateral"
+          onClick={() => setLeftOpen((v) => !v)}
+          className={iconButton}
+        >
+          <PanelLeft size={18} />
+        </button>
+        <button
+          type="button"
+          title="Notas"
+          aria-label="Notas"
+          onClick={() => {
+            setMainView('notes');
+            setLeftTab('files');
+            setLeftOpen(true);
+          }}
+          className={`${iconButton} ${mainView === 'notes' && leftTab === 'files' ? 'bg-hover text-accent' : ''}`}
+        >
+          <FileText size={18} />
+        </button>
+        <button
+          type="button"
+          title="Busca (Cmd+Shift+F)"
+          aria-label="Busca"
+          onClick={() => {
+            setMainView('notes');
+            setLeftTab('search');
+            setLeftOpen(true);
+          }}
+          className={`${iconButton} ${mainView === 'notes' && leftTab === 'search' ? 'bg-hover text-accent' : ''}`}
+        >
+          <Search size={18} />
+        </button>
+        <button
+          type="button"
+          title="Abrir rápido (Cmd+O)"
+          aria-label="Abrir rápido"
+          onClick={() => setSwitcherOpen(true)}
+          className={iconButton}
+        >
+          <Command size={18} />
+        </button>
+        <button
+          type="button"
+          title="Grafo"
+          aria-label="Grafo"
+          onClick={() => setMainView('graph')}
+          className={`${iconButton} ${mainView === 'graph' ? 'bg-hover text-accent' : ''}`}
+        >
+          <Waypoints size={18} />
+        </button>
+        <button
+          type="button"
+          title="Calendário"
+          aria-label="Calendário"
+          onClick={() => setMainView('calendar')}
+          className={`${iconButton} ${mainView === 'calendar' ? 'bg-hover text-accent' : ''}`}
+        >
+          <CalendarDays size={18} />
+        </button>
         <button
           type="button"
           title="Sair"
@@ -37,15 +466,178 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
           <LogOut size={18} />
         </button>
       </nav>
-      <aside className="hidden w-64 border-r border-line bg-bg-alt p-4 text-sm text-muted md:block">
-        Arquivos
-      </aside>
-      <main className="flex-1 overflow-auto">
-        <article className="mx-auto max-w-[44rem] px-8 py-16 font-reading">
-          <h1 className="text-4xl">Bem-vindo ao Sefer</h1>
-          <p className="mt-4 text-muted">As notas chegam na próxima fase.</p>
-        </article>
+
+      {/* Painel esquerdo: Árvore de arquivos ou Busca */}
+      {leftOpen && mainView === 'notes' && (
+        <aside className="w-64 shrink-0 border-r border-line bg-bg-alt">
+          {leftTab === 'files' ? (
+            <FileTree
+              tree={tree}
+              activePath={activePath}
+              onSelect={(p) => void openNote(p)}
+              onCreateNote={() => void handleCreateNote()}
+              onCreateFolder={() => void handleCreateFolder()}
+              onRenameNote={(p) => void handleRenameNote(p)}
+              onDeleteNote={(p) => void handleDeleteNote(p)}
+            />
+          ) : (
+            <SearchPanel onSelect={(p) => void openNote(p)} />
+          )}
+        </aside>
+      )}
+
+      {/* Área central */}
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {mainView === 'notes' ? (
+          <>
+            <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg px-3 text-sm">
+              <button
+                type="button"
+                title="Voltar"
+                aria-label="Voltar"
+                disabled={historyIdx <= 0}
+                onClick={goBack}
+                className="rounded p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
+              >
+                <ArrowLeft size={15} />
+              </button>
+              <button
+                type="button"
+                title="Avançar"
+                aria-label="Avançar"
+                disabled={historyIdx >= history.length - 1}
+                onClick={goForward}
+                className="rounded p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
+              >
+                <ArrowRight size={15} />
+              </button>
+
+              {activePath ? (
+                <button
+                  type="button"
+                  title="Clique para renomear"
+                  onClick={() => void handleRenameNote(activePath)}
+                  className="truncate rounded px-1.5 py-0.5 font-medium text-fg hover:bg-hover"
+                >
+                  {activePath.replace(/\.md$/i, '')}
+                </button>
+              ) : (
+                <span className="text-muted">Nenhuma nota aberta</span>
+              )}
+
+              <div className="ml-auto flex items-center gap-2">
+                {activePath && (
+                  <span
+                    data-testid="save-status"
+                    className={`text-xs ${
+                      saveStatus === 'conflict' || saveStatus === 'error'
+                        ? 'font-medium text-danger'
+                        : 'text-muted'
+                    }`}
+                  >
+                    {STATUS_LABEL[saveStatus]}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  title={livePreview ? 'Alternar para modo fonte' : 'Alternar para live preview'}
+                  aria-label={livePreview ? 'Modo fonte' : 'Live preview'}
+                  onClick={() => setLivePreview((v) => !v)}
+                  className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted hover:bg-hover hover:text-fg"
+                >
+                  {livePreview ? <Eye size={14} /> : <Code2 size={14} />}
+                  <span className="hidden sm:inline">{livePreview ? 'Preview' : 'Fonte'}</span>
+                </button>
+                <button
+                  type="button"
+                  title="Alternar painel direito"
+                  aria-label="Alternar painel direito"
+                  onClick={() => setRightOpen((v) => !v)}
+                  className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
+                >
+                  <PanelRight size={16} />
+                </button>
+              </div>
+            </header>
+
+            <div className="relative flex-1 overflow-hidden">
+              {activePath ? (
+                <MarkdownEditor
+                  noteKey={`${activePath}#${editorVersion}`}
+                  initialContent={initialContent}
+                  livePreview={livePreview}
+                  notes={notes}
+                  tags={tags}
+                  onChange={handleEditorChange}
+                  onOpenWikiLink={(t) => void handleOpenWikiLink(t)}
+                  onUploadError={showToast}
+                />
+              ) : (
+                <div className="grid h-full place-items-center p-8 text-center">
+                  <div className="space-y-3">
+                    <h1 className="font-reading text-3xl text-fg">Bem-vindo ao Sefer</h1>
+                    <p className="text-sm text-muted">
+                      Crie uma nota ou pressione Cmd+O para abrir rapidamente.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateNote()}
+                      className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg"
+                    >
+                      Criar primeira nota
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {toast && (
+                <div
+                  role="status"
+                  className="fixed right-5 bottom-5 z-40 rounded-lg border border-line bg-bg-alt px-4 py-2 text-xs text-fg shadow-lg"
+                >
+                  {toast}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="grid flex-1 place-items-center p-8 text-center">
+            <div className="space-y-2">
+              <h1 className="font-reading text-3xl">
+                {mainView === 'graph' ? 'Grafo de notas' : 'Calendário'}
+              </h1>
+              <p className="text-sm text-muted">
+                {mainView === 'graph'
+                  ? 'Chega na F2 com grafo global e local interativos.'
+                  : 'Chega na F4 integrado ao Google Agenda.'}
+              </p>
+            </div>
+          </div>
+        )}
       </main>
+
+      {/* Painel direito: Backlinks */}
+      {rightOpen && mainView === 'notes' && (
+        <div className="hidden lg:flex">
+          <BacklinksPanel backlinks={backlinks} onSelect={(p) => void openNote(p)} />
+        </div>
+      )}
+
+      <QuickSwitcher
+        open={switcherOpen}
+        notes={notes}
+        onClose={() => setSwitcherOpen(false)}
+        onSelect={(p) => void openNote(p)}
+        onCreate={(name) => void handleCreateNote(name)}
+      />
+
+      {conflict && (
+        <ConflictModal
+          conflict={conflict}
+          onKeepLocal={() => void handleResolveKeepLocal()}
+          onUseDisk={handleResolveUseDisk}
+        />
+      )}
     </div>
   );
 }

@@ -3,13 +3,24 @@
 :root {
   --background-primary: #fbf9f4;
   --background-secondary: #f3efe6;
+  --background-modifier-hover: #eae4d7;
   --background-modifier-border: #e2dccf;
   --text-normal: #2a2723;
   --text-muted: #7a7368;
+  --text-faint: #a1998c;
   --text-error: #b3261e;
   --interactive-accent: #8c5a2b;
+  --text-accent: #8c5a2b;
+  --tag-background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+  --code-background: color-mix(in srgb, var(--background-secondary) 85%, var(--text-normal) 4%);
+  --callout-background: color-mix(
+    in srgb,
+    var(--interactive-accent) 8%,
+    var(--background-secondary)
+  );
   --font-text: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-interface: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-monospace: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   color-scheme: light;
 }
 
@@ -17,11 +28,14 @@
   :root {
     --background-primary: #1c1b19;
     --background-secondary: #242320;
+    --background-modifier-hover: #2d2b27;
     --background-modifier-border: #34322e;
     --text-normal: #e8e4dc;
     --text-muted: #9c968b;
+    --text-faint: #6e6960;
     --text-error: #f2b8b5;
     --interactive-accent: #d29a5f;
+    --text-accent: #d29a5f;
     color-scheme: dark;
   }
 }
@@ -29,17 +43,190 @@
 @theme inline {
   --color-bg: var(--background-primary);
   --color-bg-alt: var(--background-secondary);
+  --color-hover: var(--background-modifier-hover);
   --color-line: var(--background-modifier-border);
   --color-fg: var(--text-normal);
   --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
   --color-danger: var(--text-error);
   --color-accent: var(--interactive-accent);
   --font-reading: var(--font-text);
   --font-ui: var(--font-interface);
+  --font-mono: var(--font-monospace);
 }
 
 body {
   font-family: var(--font-interface);
   background: var(--background-primary);
   color: var(--text-normal);
+  margin: 0;
+}
+
+/* Editor Markdown (CodeMirror 6 + Live Preview) */
+.sefer-editor .cm-editor {
+  height: 100%;
+  background: transparent;
+  color: var(--text-normal);
+  font-family: var(--font-text);
+  font-size: 1.08rem;
+  line-height: 1.75;
+}
+
+.sefer-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.sefer-editor .cm-scroller {
+  overflow: auto;
+  font-family: inherit;
+}
+
+.sefer-editor .cm-content {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 2rem 2.25rem 8rem;
+  caret-color: var(--interactive-accent);
+}
+
+.sefer-editor .cm-line {
+  padding: 0 2px;
+}
+
+.sefer-editor .cm-gutters {
+  display: none;
+}
+
+.sefer-editor .cm-activeLine {
+  background-color: color-mix(in srgb, var(--background-secondary) 55%, transparent);
+}
+
+.sefer-editor .cm-cursor,
+.sefer-editor .cm-dropCursor {
+  border-left-color: var(--interactive-accent);
+}
+
+.sefer-editor .cm-editor .cm-selectionBackground,
+.sefer-editor .cm-editor ::selection {
+  background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.sefer-editor .cm-sefer-h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  padding-top: 0.75rem;
+  padding-bottom: 0.25rem;
+}
+
+.sefer-editor .cm-sefer-h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  padding-top: 0.6rem;
+}
+
+.sefer-editor .cm-sefer-h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  padding-top: 0.4rem;
+}
+
+.sefer-editor .cm-sefer-bold {
+  font-weight: 700;
+}
+
+.sefer-editor .cm-sefer-italic {
+  font-style: italic;
+}
+
+.sefer-editor .cm-sefer-strike {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.sefer-editor .cm-sefer-code {
+  font-family: var(--font-monospace);
+  font-size: 0.88em;
+  background: var(--code-background);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+.sefer-editor .cm-sefer-frontmatter {
+  font-family: var(--font-monospace);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  background: var(--code-background);
+}
+
+.sefer-editor .cm-sefer-wikilink {
+  color: var(--text-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text-accent) 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.sefer-editor .cm-sefer-wikilink:hover {
+  text-decoration-color: var(--text-accent);
+}
+
+.sefer-editor .cm-sefer-tag {
+  font-family: var(--font-interface);
+  font-size: 0.85em;
+  color: var(--text-accent);
+  background: var(--tag-background);
+  border-radius: 999px;
+  padding: 0.08em 0.55em;
+}
+
+.sefer-editor .cm-sefer-quote {
+  border-left: 3px solid var(--background-modifier-border);
+  padding-left: 1rem;
+  color: var(--text-muted);
+}
+
+.sefer-editor .cm-sefer-callout {
+  border-left: 3px solid var(--interactive-accent);
+  background: var(--callout-background);
+  padding-left: 1rem;
+}
+
+.sefer-editor .cm-sefer-callout-title {
+  font-family: var(--font-interface);
+  font-weight: 600;
+  color: var(--text-accent);
+}
+
+.sefer-editor .cm-sefer-embed-img {
+  display: block;
+  max-width: 100%;
+  max-height: 28rem;
+  border-radius: 8px;
+  margin: 0.5rem 0;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.sefer-editor .cm-tooltip-autocomplete {
+  font-family: var(--font-interface);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  color: var(--text-normal);
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+.sefer-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--interactive-accent);
+  color: var(--background-primary);
+}
+
+mark {
+  background: color-mix(in srgb, var(--interactive-accent) 26%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
 }

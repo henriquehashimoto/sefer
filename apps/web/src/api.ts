@@ -1,20 +1,62 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string) {
+  readonly body: Record<string, unknown>;
+
+  constructor(status: number, code: string, body: Record<string, unknown> = {}) {
     super(`${status} ${code}`);
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
+export type TreeNode =
+  | { type: 'folder'; name: string; path: string; children: TreeNode[] }
+  | { type: 'file'; name: string; path: string };
+
+export type NoteSummary = {
+  path: string;
+  title: string;
+  aliases: string[];
+  mtimeMs: number;
+};
+
+export type NoteFile = {
+  path: string;
+  content: string;
+  hash: string;
+  mtimeMs: number;
+};
+
+export type SearchHit = {
+  path: string;
+  title: string;
+  snippet: string;
+};
+
+export type Backlink = {
+  sourcePath: string;
+  sourceTitle: string;
+  lineNumber: number;
+  lineText: string;
+};
+
+export type TagCount = {
+  tag: string;
+  count: number;
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isForm = init.body instanceof FormData;
   const res = await fetch(path, {
     ...init,
-    headers: { 'content-type': 'application/json', ...init.headers },
+    headers: isForm ? init.headers : { 'content-type': 'application/json', ...init.headers },
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'unknown');
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new ApiError(res.status, typeof data.error === 'string' ? data.error : 'unknown', data);
+  }
   return data as T;
 }
 
@@ -25,3 +67,51 @@ export const login = (password: string, code: string) =>
     body: JSON.stringify({ password, code }),
   });
 export const logout = () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' });
+
+export const fetchTree = () => request<{ tree: TreeNode[] }>('/api/tree');
+export const fetchNotes = () => request<{ notes: NoteSummary[] }>('/api/notes');
+export const fetchTags = () => request<{ tags: TagCount[] }>('/api/tags');
+
+export const fetchNote = (notePath: string) =>
+  request<NoteFile>(`/api/note?path=${encodeURIComponent(notePath)}`);
+
+export const saveNote = (notePath: string, content: string, baseHash?: string | null) =>
+  request<{ path: string; hash: string; mtimeMs: number }>(
+    `/api/note?path=${encodeURIComponent(notePath)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ content, baseHash }),
+    },
+  );
+
+export const deleteNote = (notePath: string) =>
+  request<{ ok: true }>(`/api/note?path=${encodeURIComponent(notePath)}`, {
+    method: 'DELETE',
+  });
+
+export const renameNote = (from: string, to: string) =>
+  request<{ path: string; updatedPaths: string[] }>('/api/notes/rename', {
+    method: 'POST',
+    body: JSON.stringify({ from, to }),
+  });
+
+export const createFolder = (folderPath: string) =>
+  request<{ path: string }>('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify({ path: folderPath }),
+  });
+
+export const searchNotes = (query: string) =>
+  request<{ results: SearchHit[] }>(`/api/search?q=${encodeURIComponent(query)}`);
+
+export const fetchBacklinks = (notePath: string) =>
+  request<{ backlinks: Backlink[] }>(`/api/backlinks?path=${encodeURIComponent(notePath)}`);
+
+export const uploadAttachment = (file: File) => {
+  const form = new FormData();
+  form.append('file', file);
+  return request<{ path: string; filename: string }>('/api/attachments', {
+    method: 'POST',
+    body: form,
+  });
+};

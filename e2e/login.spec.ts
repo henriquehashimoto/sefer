@@ -13,10 +13,10 @@ async function login(page: Page, totp: string) {
 
 test('login, sessão persiste no reload, logout volta ao login', async ({ page }) => {
   await login(page, code());
-  const heading = page.getByRole('heading', { name: 'Bem-vindo ao Sefer' });
-  await expect(heading).toBeVisible();
+  const editor = page.getByTestId('markdown-editor');
+  await expect(editor).toBeVisible();
   await page.reload();
-  await expect(heading).toBeVisible();
+  await expect(editor).toBeVisible();
   await page.getByRole('button', { name: 'Sair' }).click();
   await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
 });
