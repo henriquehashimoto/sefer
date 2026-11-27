@@ -60,3 +60,33 @@ test('mostra os eventos nas visões de mês, semana e dia e oculta uma agenda', 
   await page.getByRole('checkbox', { name: 'Trabalho' }).check();
   await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
 });
+
+test('com o Google fora do ar mostra o cache desatualizado, e com token revogado pede reconexão', async ({
+  page,
+  request,
+}) => {
+  const setMode = (mode: string) => request.post(`${E2E_GOOGLE_URL}/__control`, { data: { mode } });
+  await openConnectedCalendar(page);
+  const calendar = page.getByTestId('calendar');
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+
+  await setMode('down');
+  await page.reload();
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await expect(page.getByRole('status')).toContainText('Desatualizado');
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+
+  // O resto do app continua funcionando.
+  await page.getByRole('button', { name: 'Notas' }).click();
+  await expect(page.getByTestId('markdown-editor')).toBeVisible();
+
+  await setMode('revoked');
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await expect(page.getByText('A conexão com o Google expirou ou foi revogada.')).toBeVisible();
+
+  await setMode('ok');
+  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await expect(page.getByText('Conectado como eu@example.com')).toBeVisible();
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconectar' })).toBeHidden();
+});

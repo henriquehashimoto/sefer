@@ -5,7 +5,13 @@ import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { useEffect, useMemo, useState } from 'react';
-import { type Calendar, type CalendarEvent, fetchCalendarEvents, fetchCalendars } from '../api.ts';
+import {
+  ApiError,
+  type Calendar,
+  type CalendarEvent,
+  fetchCalendarEvents,
+  fetchCalendars,
+} from '../api.ts';
 
 type Range = { from: string; to: string };
 
@@ -21,6 +27,7 @@ export function CalendarBoard({
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [range, setRange] = useState<Range | null>(null);
+  const [stale, setStale] = useState(false);
 
   useEffect(() => {
     fetchCalendars()
@@ -33,7 +40,9 @@ export function CalendarBoard({
     let cancelled = false;
     fetchCalendarEvents(range.from, range.to)
       .then((res) => {
-        if (!cancelled) setEvents(res.events);
+        if (cancelled) return;
+        setEvents(res.events);
+        setStale(res.stale);
       })
       .catch((err: unknown) => {
         if (!cancelled) onGoogleError(err);
@@ -97,6 +106,11 @@ export function CalendarBoard({
         </ul>
       </aside>
       <div className="sefer-calendar min-h-0 flex-1 overflow-auto p-3" data-testid="calendar">
+        {stale && (
+          <p role="status" className="mb-2 rounded-md bg-bg-alt px-3 py-1.5 text-xs text-muted">
+            Desatualizado: o Google não respondeu, mostrando a última versão carregada.
+          </p>
+        )}
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           locale={ptBrLocale}
@@ -114,4 +128,11 @@ export function CalendarBoard({
       </div>
     </div>
   );
+}
+
+export function googleErrorMessage(err: unknown, fallback: string) {
+  if (err instanceof ApiError && err.code === 'google_unavailable') {
+    return 'O Google não respondeu. Tente de novo em instantes.';
+  }
+  return fallback;
 }

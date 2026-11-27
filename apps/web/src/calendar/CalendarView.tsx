@@ -1,12 +1,13 @@
 import { CalendarDays, LogOut } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ApiError,
   disconnectGoogle,
   fetchGoogleStatus,
   GOOGLE_CONNECT_URL,
   type GoogleStatus,
 } from '../api.ts';
-import { CalendarBoard } from './CalendarBoard.tsx';
+import { CalendarBoard, googleErrorMessage } from './CalendarBoard.tsx';
 
 const CONNECT_ERRORS: Record<string, string> = {
   access_denied: 'A conexão com o Google foi cancelada.',
@@ -40,8 +41,10 @@ export function CalendarView({
 
   useEffect(loadStatus, [loadStatus]);
 
-  const handleGoogleError = useCallback(() => {
-    setError('Não foi possível carregar o Google Agenda.');
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const handleGoogleError = useCallback((err: unknown) => {
+    if (err instanceof ApiError && err.code === 'google_reauth_required') setNeedsReconnect(true);
+    else setError(googleErrorMessage(err, 'Não foi possível carregar o Google Agenda.'));
   }, []);
 
   async function handleDisconnect() {
@@ -109,6 +112,17 @@ export function CalendarView({
           </button>
         </div>
       </header>
+      {needsReconnect && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 border-b border-line bg-bg-alt px-4 py-2 text-sm"
+        >
+          <span>A conexão com o Google expirou ou foi revogada.</span>
+          <button type="button" className={button} onClick={connect}>
+            Reconectar
+          </button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-4 py-2 text-sm text-danger">
           {error}

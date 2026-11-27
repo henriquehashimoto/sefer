@@ -55,6 +55,7 @@ const WindowQuery = z
   .refine((w) => Date.parse(w.to) > Date.parse(w.from));
 
 const enc = encodeURIComponent;
+const CACHED_WINDOWS = 20;
 
 export type Calendar = { id: string; name: string; color: string; primary: boolean };
 
@@ -78,6 +79,14 @@ function handleGoogleError(c: Context, err: unknown) {
 }
 
 export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
+  // Últimas respostas do Google, servidas como "desatualizadas" quando ele não responde.
+  let cachedCalendars: Calendar[] | null = null;
+  const cachedEvents = new Map<string, CalendarEvent[]>();
+  const clearCache = () => {
+    cachedCalendars = null;
+    cachedEvents.clear();
+  };
+
   app.get('/api/google/status', (c) => c.json(google.status()));
 
   app.get('/api/google/connect', (c) => {
@@ -95,7 +104,9 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
     if (error) return back('access_denied');
     if (!code || !state) return back('invalid_state');
     try {
-      return back((await google.connect(code, state)) ? undefined : 'invalid_state');
+      if (!(await google.connect(code, state))) return back('invalid_state');
+      clearCache();
+      return back();
     } catch (err) {
       if (err instanceof GoogleNotConfiguredError) return back('not_configured');
       return back(err instanceof GoogleUnavailableError ? 'google_unavailable' : 'connect_failed');
@@ -104,16 +115,23 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
 
   app.post('/api/google/disconnect', async (c) => {
     await google.disconnect();
+    clearCache();
     return c.json({ ok: true });
   });
 
-  const listCalendars = async () =>
-    (await google.api<{ items: GCalendar[] }>('/users/me/calendarList')).items.map(toCalendar);
+  const listCalendars = async () => {
+    const res = await google.api<{ items: GCalendar[] }>('/users/me/calendarList');
+    cachedCalendars = res.items.map(toCalendar);
+    return cachedCalendars;
+  };
 
   app.get('/api/calendar/calendars', async (c) => {
     try {
-      return c.json({ calendars: await listCalendars() });
+      return c.json({ calendars: await listCalendars(), stale: false });
     } catch (err) {
+      if (err instanceof GoogleUnavailableError && cachedCalendars) {
+        return c.json({ calendars: cachedCalendars, stale: true });
+      }
       return handleGoogleError(c, err);
     }
   });
@@ -139,8 +157,19 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
           return res.items.filter((e) => e.status !== 'cancelled').map((e) => toEvent(cal.id, e));
         }),
       );
-      return c.json({ events: perCalendar.flat(), stale: false });
+      const events = perCalendar.flat();
+      const key = `${from}|${to}`;
+      cachedEvents.delete(key);
+      cachedEvents.set(key, events);
+      if (cachedEvents.size > CACHED_WINDOWS) {
+        cachedEvents.delete(cachedEvents.keys().next().value ?? '');
+      }
+      return c.json({ events, stale: false });
     } catch (err) {
+      const cached = cachedEvents.get(`${from}|${to}`);
+      if (err instanceof GoogleUnavailableError && cached) {
+        return c.json({ events: cached, stale: true });
+      }
       return handleGoogleError(c, err);
     }
   });

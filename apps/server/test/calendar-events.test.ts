@@ -13,6 +13,7 @@ test('lista as agendas da conta com nome e cor', async () => {
       { id: FAKE_EMAIL, name: 'Pessoal', color: '#4285f4', primary: true },
       { id: WORK_CALENDAR, name: 'Trabalho', color: '#0b8043', primary: false },
     ],
+    stale: false,
   });
 });
 
@@ -77,4 +78,39 @@ test('guarda as agendas ocultas nas configurações do vault', async () => {
   expect((await json('/api/settings')).body.settings).toMatchObject({
     hiddenCalendars: [WORK_CALENDAR],
   });
+});
+
+test('com o Google fora do ar, devolve a última janela consultada marcada como desatualizada', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const fresh = await json(WEEK);
+  await json('/api/calendar/calendars');
+
+  google.state.mode = 'down';
+  const cached = await json(WEEK);
+  expect(cached.status).toBe(200);
+  expect(cached.body).toEqual({ events: fresh.body.events, stale: true });
+  expect((await json('/api/calendar/calendars')).body).toMatchObject({ stale: true });
+
+  const other = await json(
+    '/api/calendar/events?from=2027-01-01T00:00:00Z&to=2027-01-08T00:00:00Z',
+  );
+  expect(other).toEqual({ status: 503, body: { error: 'google_unavailable' } });
+
+  google.state.mode = 'ok';
+  expect((await json(WEEK)).body.stale).toBe(false);
+});
+
+test('com o refresh token revogado, pede reconexão e volta a funcionar ao reconectar', async () => {
+  const { json, connect, google, clock } = await googleClient();
+  await connect();
+  google.state.mode = 'revoked';
+  clock.advance(2 * 60 * 60_000);
+
+  expect(await json(WEEK)).toEqual({ status: 403, body: { error: 'google_reauth_required' } });
+  expect((await json('/api/google/status')).body).toMatchObject({ connected: true });
+
+  google.state.mode = 'ok';
+  await connect();
+  expect((await json(WEEK)).status).toBe(200);
 });
