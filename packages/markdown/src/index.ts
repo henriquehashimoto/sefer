@@ -1,6 +1,6 @@
 import { asStringList, parseFrontmatter } from './frontmatter.ts';
 import { extractLinks, type WikiLink } from './links.ts';
-import { baseNameNoExt, rewriteLinks, stripMd } from './rewrite.ts';
+import { baseNameNoExt } from './rewrite.ts';
 import { extractTags } from './tags.ts';
 
 export { findCodeRanges, isInsideRanges, type Range } from './code-ranges.ts';
