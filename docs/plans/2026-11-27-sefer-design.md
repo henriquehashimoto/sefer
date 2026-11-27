@@ -24,6 +24,40 @@ App web de gestão de conhecimento pessoal no estilo Obsidian, hospedado numa VP
 | Stack | TypeScript em tudo | Código escrito 100% por IA: bibliotecas populares, uma linguagem só, parser compartilhado entre cliente e servidor |
 | Hardware | VPS com 1 vCPU, 4 GB de RAM e 50 GB de SSD | Consumo estimado de 0,5 a 0,8 GB de RAM para um usuário |
 
+## Decisões detalhadas (sessão de grilling, 2026-11-27)
+
+### Produto
+
+- **Vault:** começa do zero, sem migração.
+- **Compatibilidade com o Obsidian nos dois sentidos:** `[[nota|apelido]]`, `[[nota#título]]`, embeds `![[imagem.png]]` e `![[nota]]`, callouts `> [!note]`, `aliases:` no frontmatter. O mesmo vault abre no Obsidian sem quebrar.
+- **Editor:** live preview no estilo Obsidian, entregue em duas etapas na F1 (primeiro modo fonte estilizado, depois a ocultação da sintaxe fora da linha do cursor).
+- **Salvamento:** automático, cerca de 1 s depois de parar de digitar, com indicador de "salvo / salvando / conflito".
+- **Interface:** só em pt-BR, sem i18n.
+- **Layout:** no estilo Obsidian. Barra de ícones (Notas, Busca, Grafo, Calendário) + árvore de arquivos + editor + painel direito recolhível (backlinks, grafo local, mini calendário). O calendário abre como visão em tela cheia.
+- **Navegação:** uma nota por vez, com voltar/avançar e quick switcher (`Cmd+O`). Sem abas nem splits na v1.
+- **Celular:** layout responsivo básico (barra lateral recolhível, editor em tela cheia).
+- **Exclusão:** notas excluídas vão para `.trash/` no vault.
+- **Tema padrão:** identidade própria, focado em leitura longa, com modo claro e escuro. Usa os mesmos nomes de variáveis CSS do Obsidian.
+- **Google:** uma única conta conectada na v1, com todas as agendas dela. O modelo de dados guarda o `accountId` para suportar várias contas no futuro.
+- **Daily notes:** `Daily/AAAA-MM-DD.md`, criadas a partir de `.sefer/templates/daily.md`. Os eventos do dia entram como texto estático no momento da criação.
+- **Nome:** Sefer (repositório, interface, pasta `.sefer/`).
+
+### Infra e processo
+
+- **VPS:** Hostinger KVM 1 (1 vCPU, 4 GB, 50 GB), com template Ubuntu 24.04 LTS limpo (sem painel). Ainda não contratada: o deploy é o último passo da F0.
+- **Provisionamento:** script versionado no repositório (Docker, firewall ufw, usuário `deploy`, hardening do SSH).
+- **SSH:** só por chave; login por senha e login de root desativados; usuário `deploy` exclusivo para a CI.
+- **Domínio:** domínio próprio (Hostinger ou Registro.br) com subdomínio, ex.: `notas.seudominio.com`. Exigido pelo Caddy (HTTPS) e pelo OAuth em produção.
+- **Deploy:** Docker Compose na VPS (app + Caddy). Desenvolvimento nativo no Mac (sem Docker local).
+- **Exposição:** internet pública, protegida por login + TOTP + rate limit.
+- **Usuário:** criado via CLI (`pnpm sefer setup`), que pede a senha e mostra o QR code do TOTP. Não existe tela de cadastro.
+- **Código:** repositório privado `sefer` no GitHub. O GitHub Actions roda lint, typecheck e testes a cada push e faz deploy via SSH a cada merge na `main`.
+- **Backup do vault:** commit automático a cada 15 min (se houver mudanças) com push para o repositório privado `sefer-vault`.
+- **Vault de desenvolvimento:** `./dev-vault/` (no `.gitignore`), criado a partir de `fixtures/vault/` (que também é usado nos testes).
+- **Google Cloud:** o projeto e o cliente OAuth são criados no início da F4, com um passo a passo guiado.
+- **Ritmo:** a IA executa uma fase inteira com os testes passando e para no fim de cada uma para o usuário testar e aprovar.
+- **Ambiente local:** Node 26 e Homebrew instalados. pnpm e gh serão instalados.
+
 ## Stack
 
 - **Monorepo:** pnpm workspaces
@@ -31,9 +65,10 @@ App web de gestão de conhecimento pessoal no estilo Obsidian, hospedado numa VP
   - `apps/server`: backend
   - `packages/markdown`: parser compartilhado (links, tags, frontmatter)
 - **Frontend:** React + Vite, CodeMirror 6 (editor com live preview), FullCalendar (calendário), Sigma.js + graphology (grafo em WebGL), Tailwind CSS
-- **Backend:** Node + Hono, `better-sqlite3` com FTS5, chokidar (watcher do vault), `googleapis`, argon2, otplib
+- **Backend:** Node 26 rodando TypeScript direto (type stripping, sem etapa de build), Hono, `node:sqlite` nativo (FTS5 confirmado, sem dependência nativa), chokidar (watcher do vault), `googleapis`, argon2 (`@node-rs/argon2`), TOTP próprio sobre `node:crypto` (validado com os vetores da RFC 6238)
+- **Lint/format:** Biome
 - **Parser Markdown:** remark/unified, com plugins para `[[wikilinks]]`, `#tags` e frontmatter
-- **Infra:** Caddy (HTTPS automático) na frente do backend, systemd ou Docker Compose, backup do vault via git push para um repositório privado
+- **Infra:** Caddy (HTTPS automático) na frente do backend, Docker Compose, backup do vault via git push para um repositório privado
 
 ## Arquitetura
 
