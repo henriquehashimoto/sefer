@@ -16,6 +16,43 @@ const MIGRATIONS = [
      created_at integer not null,
      expires_at integer not null
    );`,
+  `create table notes (
+     path text primary key,
+     title text not null,
+     hash text not null,
+     mtime_ms integer not null,
+     frontmatter_json text not null
+   );
+   create table note_aliases (
+     path text not null references notes(path) on delete cascade,
+     alias text not null
+   );
+   create index idx_note_aliases_alias on note_aliases(lower(alias));
+   create table note_tags (
+     path text not null references notes(path) on delete cascade,
+     tag text not null
+   );
+   create index idx_note_tags_tag on note_tags(lower(tag));
+   create table note_links (
+     source_path text not null references notes(path) on delete cascade,
+     target_raw text not null,
+     target_path text,
+     heading text,
+     alias text,
+     is_embed integer not null default 0,
+     line_number integer not null,
+     line_text text not null
+   );
+   create index idx_note_links_target on note_links(target_path);
+   create index idx_note_links_source on note_links(source_path);
+   create virtual table notes_fts using fts5(
+     path unindexed,
+     title,
+     aliases,
+     tags,
+     body,
+     tokenize='unicode61 remove_diacritics 2'
+   );`,
 ];
 
 export function openDb(file: string): Db {

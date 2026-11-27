@@ -7,6 +7,7 @@ import { generateSecret, otpauthUri, verifyTotp } from './auth/totp.ts';
 import { saveUser } from './auth/users.ts';
 import { loadConfig } from './config.ts';
 import { openDb } from './db.ts';
+import { createIndexer } from './index/indexer.ts';
 
 async function ask(question: string, hidden = false): Promise<string> {
   if (!hidden || !stdin.isTTY) {
@@ -64,13 +65,25 @@ async function setup() {
   throw new Error('Não foi possível validar o TOTP. Nada foi salvo.');
 }
 
+function reindex() {
+  const config = loadConfig();
+  const db = openDb(path.join(config.DATA_DIR, 'sefer.db'));
+  const indexer = createIndexer(db, config.VAULT_DIR);
+  indexer.reindexAll();
+  const count = indexer.listNotes().length;
+  db.close();
+  console.log(`Índice reconstruído: ${count} nota(s).`);
+}
+
 const [command] = process.argv.slice(2);
 if (command === 'setup') {
   setup().catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);
   });
+} else if (command === 'reindex') {
+  reindex();
 } else {
-  console.log('Uso: pnpm sefer setup');
+  console.log('Uso: pnpm sefer <setup|reindex>');
   process.exit(command ? 1 : 0);
 }
