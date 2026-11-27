@@ -35,7 +35,7 @@ vi.mock('./GraphCanvas.tsx', () => ({
   ),
 }));
 
-import { GlobalGraphView } from './GlobalGraphView.tsx';
+import { GlobalGraphView, resolveInitialGraphGroups } from './GlobalGraphView.tsx';
 import { LocalGraphWidget } from './LocalGraphWidget.tsx';
 
 const GRAPH_PAYLOAD: GraphData = {
@@ -159,4 +159,40 @@ test('LocalGraphWidget exibe estado vazio, recolhe/expande e navega em vizinhos 
 
   await user.click(screen.getByRole('button', { name: 'Futuro' }));
   expect(onCreateNote).toHaveBeenCalledWith('Futuro');
+});
+
+test('resolveInitialGraphGroups migrates legacy localStorage groups once when vault has none', () => {
+  const legacy = [{ id: 'legacy-1', query: 'tag:sefer', color: '#b45309' }];
+  window.localStorage.setItem('sefer.graph.groups', JSON.stringify(legacy));
+
+  // Vault has no graphGroups configured yet -> migrates and clears localStorage
+  const migrated = resolveInitialGraphGroups(undefined);
+  expect(migrated).toEqual({ groups: legacy, shouldPersist: true });
+  expect(window.localStorage.getItem('sefer.graph.groups')).toBeNull();
+
+  // Vault already configured (even empty array) -> does not re-import localStorage
+  window.localStorage.setItem('sefer.graph.groups', JSON.stringify(legacy));
+  const kept = resolveInitialGraphGroups([]);
+  expect(kept).toEqual({ groups: [], shouldPersist: false });
+});
+
+test('GlobalGraphView notifies parent callback when graph color groups change', async () => {
+  mockGraphFetch(GRAPH_PAYLOAD);
+  const user = userEvent.setup();
+  const onGroupsChange = vi.fn();
+
+  render(
+    <GlobalGraphView
+      groups={[]}
+      onGroupsChange={onGroupsChange}
+      onSelectNote={vi.fn()}
+      onCreateNote={vi.fn()}
+    />,
+  );
+
+  await screen.findByRole('button', { name: 'Bem-vindo' });
+  await user.click(screen.getByRole('button', { name: 'Novo grupo' }));
+  expect(onGroupsChange).toHaveBeenCalledWith([
+    expect.objectContaining({ query: '', color: '#b45309' }),
+  ]);
 });

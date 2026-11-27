@@ -15,13 +15,16 @@ import {
 import { GraphCanvas, type GraphPalette } from './GraphCanvas.tsx';
 
 const GROUPS_STORAGE_KEY = 'sefer.graph.groups';
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 type GlobalGraphViewProps = {
+  groups?: ColorGroup[];
+  onGroupsChange?: (groups: ColorGroup[]) => void;
   onSelectNote: (path: string) => void;
   onCreateNote: (name: string) => void;
 };
 
-function loadSavedGroups(): ColorGroup[] {
+function readLegacyGroups(): ColorGroup[] {
   try {
     const raw = window.localStorage.getItem(GROUPS_STORAGE_KEY);
     if (!raw) return [];
@@ -32,20 +35,60 @@ function loadSavedGroups(): ColorGroup[] {
         typeof g === 'object' &&
         g !== null &&
         typeof (g as ColorGroup).id === 'string' &&
+        (g as ColorGroup).id.length > 0 &&
         typeof (g as ColorGroup).query === 'string' &&
-        typeof (g as ColorGroup).color === 'string',
+        typeof (g as ColorGroup).color === 'string' &&
+        HEX_COLOR_RE.test((g as ColorGroup).color),
     );
   } catch {
     return [];
   }
 }
 
-export function GlobalGraphView({ onSelectNote, onCreateNote }: GlobalGraphViewProps) {
+export function resolveInitialGraphGroups(vaultGroups: ColorGroup[] | undefined): {
+  groups: ColorGroup[];
+  shouldPersist: boolean;
+} {
+  if (vaultGroups !== undefined) {
+    return { groups: vaultGroups, shouldPersist: false };
+  }
+  const legacy = readLegacyGroups();
+  if (legacy.length > 0) {
+    try {
+      window.localStorage.removeItem(GROUPS_STORAGE_KEY);
+    } catch {
+      // Storage indisponível
+    }
+    return { groups: legacy, shouldPersist: true };
+  }
+  return { groups: [], shouldPersist: false };
+}
+
+export function GlobalGraphView({
+  groups: controlledGroups,
+  onGroupsChange,
+  onSelectNote,
+  onCreateNote,
+}: GlobalGraphViewProps) {
   const [data, setData] = useState<GraphData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [filters, setFilters] = useState<GraphFilters>(DEFAULT_GRAPH_FILTERS);
-  const [groups, setGroups] = useState<ColorGroup[]>(loadSavedGroups);
+  const [internalGroups, setInternalGroups] = useState<ColorGroup[]>(() => controlledGroups ?? []);
+
+  const isControlled = controlledGroups !== undefined && onGroupsChange !== undefined;
+  const groups = isControlled ? controlledGroups : internalGroups;
+
+  const updateGroups = useCallback(
+    (updater: (prev: ColorGroup[]) => ColorGroup[]) => {
+      if (isControlled) {
+        onGroupsChange(updater(controlledGroups));
+      } else {
+        setInternalGroups(updater);
+      }
+    },
+    [controlledGroups, isControlled, onGroupsChange],
+  );
 
   const load = useCallback(async () => {
     setError(null);
@@ -60,14 +103,6 @@ export function GlobalGraphView({ onSelectNote, onCreateNote }: GlobalGraphViewP
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(groups));
-    } catch {
-      // Storage indisponível (ex.: modo privado restrito).
-    }
-  }, [groups]);
 
   const folders = useMemo(() => (data ? extractFolders(data.nodes) : []), [data]);
   const tags = useMemo(() => (data ? extractGraphTags(data.nodes) : []), [data]);
@@ -85,15 +120,15 @@ export function GlobalGraphView({ onSelectNote, onCreateNote }: GlobalGraphViewP
 
   function addGroup() {
     const color = GROUP_COLOR_PRESETS[groups.length % GROUP_COLOR_PRESETS.length] ?? '#b45309';
-    setGroups((prev) => [...prev, { id: `${Date.now()}-${prev.length}`, query: '', color }]);
+    updateGroups((prev) => [...prev, { id: `${Date.now()}-${prev.length}`, query: '', color }]);
   }
 
   function updateGroup(id: string, patch: Partial<Pick<ColorGroup, 'query' | 'color'>>) {
-    setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+    updateGroups((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
   }
 
   function moveGroup(index: number, delta: -1 | 1) {
-    setGroups((prev) => {
+    updateGroups((prev) => {
       const target = index + delta;
       if (target < 0 || target >= prev.length) return prev;
       const next = [...prev];
@@ -107,7 +142,7 @@ export function GlobalGraphView({ onSelectNote, onCreateNote }: GlobalGraphViewP
   }
 
   function removeGroup(id: string) {
-    setGroups((prev) => prev.filter((g) => g.id !== id));
+    updateGroups((prev) => prev.filter((g) => g.id !== id));
   }
 
   if (error) {

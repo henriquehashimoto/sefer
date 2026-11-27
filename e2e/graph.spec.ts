@@ -83,8 +83,15 @@ test('grafo local no painel direito, grafo global, nós não criados, filtros, �
   await page.getByLabel('Regra do grupo 2').fill('tag:sefer');
   await page.getByRole('button', { name: 'Subir grupo 2' }).click();
   await expect(page.getByLabel('Regra do grupo 1')).toHaveValue('tag:sefer');
-  await page.getByRole('button', { name: 'Remover grupo 2' }).click();
+  await Promise.all([
+    page.waitForResponse(
+      (res) => res.url().endsWith('/api/settings') && res.request().method() === 'PUT',
+    ),
+    page.getByRole('button', { name: 'Remover grupo 2' }).click(),
+  ]);
 
+  // Limpa localStorage para provar que os grupos persistem em .sefer/settings.json no vault
+  await page.evaluate('window.localStorage.clear()');
   await page.reload();
   await page.getByRole('button', { name: 'Grafo', exact: true }).click();
   await expect(page.getByLabel('Regra do grupo 1')).toHaveValue('tag:sefer');

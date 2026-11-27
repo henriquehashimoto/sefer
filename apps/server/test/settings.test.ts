@@ -251,3 +251,52 @@ test('CSS snippets API lists, creates, edits, serves, persists enabled list, and
   expect(afterDel.settings.enabledSnippets).toEqual([]);
   expect((await req('/api/snippets/leitura-ampla')).status).toBe(404);
 });
+
+test('PUT /api/settings validates and persists graphGroups without clobbering other settings', async () => {
+  const { req } = await authClient();
+
+  await req('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ colorScheme: 'dark', theme: 'floresta' }),
+  });
+
+  const invalid = await req('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({
+      graphGroups: [{ id: 'g1', query: 'tag:sefer', color: 'not-a-hex' }],
+    }),
+  });
+  expect(invalid.status).toBe(400);
+
+  const groups = [
+    { id: 'g1', query: 'tag:sefer', color: '#b45309' },
+    { id: 'g2', query: 'path:Projetos', color: '#0f766e' },
+  ];
+  const saved = await req('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ graphGroups: groups }),
+  });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({
+    settings: {
+      colorScheme: 'dark',
+      theme: 'floresta',
+      enabledSnippets: [],
+      graphGroups: groups,
+    },
+  });
+
+  // Subsequent appearance update preserves graphGroups
+  const afterAppearance = await req('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ colorScheme: 'light' }),
+  });
+  expect(await afterAppearance.json()).toEqual({
+    settings: {
+      colorScheme: 'light',
+      theme: 'floresta',
+      enabledSnippets: [],
+      graphGroups: groups,
+    },
+  });
+});

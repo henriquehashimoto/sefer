@@ -69,10 +69,17 @@ export type GraphData = {
 
 export type ColorScheme = 'system' | 'light' | 'dark';
 
+export type GraphColorGroupSetting = {
+  id: string;
+  query: string;
+  color: string;
+};
+
 export type VaultSettings = {
   colorScheme: ColorScheme;
   theme: string | null;
   enabledSnippets: string[];
+  graphGroups?: GraphColorGroupSetting[];
 };
 
 export type CssAsset = {

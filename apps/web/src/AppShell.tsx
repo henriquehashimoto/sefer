@@ -51,7 +51,8 @@ import { QuickSwitcher } from './components/QuickSwitcher.tsx';
 import { SearchPanel } from './components/SearchPanel.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
-import { GlobalGraphView } from './graph/GlobalGraphView.tsx';
+import type { ColorGroup } from './graph/filter.ts';
+import { GlobalGraphView, resolveInitialGraphGroups } from './graph/GlobalGraphView.tsx';
 import {
   applyColorScheme,
   applySnippetStyles,
@@ -146,6 +147,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initializedRef = useRef(false);
+  const graphGroupsSaveSeqRef = useRef(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -155,9 +157,16 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     Promise.all([fetchSettings(), fetchThemes(), fetchSnippets()])
       .then(([settingsRes, themesRes, snippetsRes]) => {
-        setSettings(settingsRes.settings);
+        const resolved = resolveInitialGraphGroups(settingsRes.settings.graphGroups);
+        setSettings({
+          ...settingsRes.settings,
+          graphGroups: resolved.groups,
+        });
         setThemes(themesRes.themes);
         setSnippets(snippetsRes.snippets);
+        if (resolved.shouldPersist) {
+          void updateSettings({ graphGroups: resolved.groups }).catch(() => {});
+        }
       })
       .catch(() => {});
   }, []);
@@ -343,6 +352,23 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       } catch {
         showToast('Não foi possível excluir o snippet.');
       }
+    },
+    [showToast],
+  );
+
+  const handleChangeGraphGroups = useCallback(
+    (graphGroups: ColorGroup[]) => {
+      setSettings((prev) => ({ ...prev, graphGroups }));
+      const seq = ++graphGroupsSaveSeqRef.current;
+      void updateSettings({ graphGroups })
+        .then((res) => {
+          if (graphGroupsSaveSeqRef.current === seq) {
+            setSettings(res.settings);
+          }
+        })
+        .catch(() => {
+          showToast('Não foi possível salvar os grupos de cor do grafo.');
+        });
     },
     [showToast],
   );
@@ -857,6 +883,8 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
           </>
         ) : mainView === 'graph' ? (
           <GlobalGraphView
+            groups={settings.graphGroups ?? []}
+            onGroupsChange={handleChangeGraphGroups}
             onSelectNote={(p) => void openNote(p)}
             onCreateNote={(name) => void handleCreateNote(name)}
           />

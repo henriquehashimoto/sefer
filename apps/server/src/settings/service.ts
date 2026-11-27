@@ -27,16 +27,26 @@ export const MAX_CSS_BYTES = 512 * 1024;
 export const ColorSchemeSchema = z.enum(['system', 'light', 'dark']);
 export type ColorScheme = z.infer<typeof ColorSchemeSchema>;
 
+export const GraphColorGroupSchema = z.object({
+  id: z.string().min(1).max(80),
+  query: z.string().max(200),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+});
+
+export type GraphColorGroup = z.infer<typeof GraphColorGroupSchema>;
+
 export const VaultSettingsSchema = z.object({
   colorScheme: ColorSchemeSchema.default('system'),
   theme: z.string().min(1).max(80).nullable().default(null),
   enabledSnippets: z.array(z.string().min(1).max(80)).default([]),
+  graphGroups: z.array(GraphColorGroupSchema).max(50).optional(),
 });
 
 export const VaultSettingsPatchSchema = z.object({
   colorScheme: ColorSchemeSchema.optional(),
   theme: z.string().min(1).max(80).nullable().optional(),
   enabledSnippets: z.array(z.string().min(1).max(80)).optional(),
+  graphGroups: z.array(GraphColorGroupSchema).max(50).optional(),
 });
 
 export type VaultSettings = z.infer<typeof VaultSettingsSchema>;
@@ -165,11 +175,14 @@ export function updateSettings(vaultDir: string, patch: VaultSettingsPatch): Vau
       ? current.enabledSnippets
       : Array.from(new Set(patch.enabledSnippets.map((item) => normalizeCssAssetName(item).name)));
 
+  const nextGraphGroups = patch.graphGroups !== undefined ? patch.graphGroups : current.graphGroups;
+
   const merged = VaultSettingsSchema.parse({
     ...current,
     ...(patch.colorScheme !== undefined ? { colorScheme: patch.colorScheme } : {}),
     theme: nextTheme,
     enabledSnippets: nextSnippets,
+    ...(nextGraphGroups !== undefined ? { graphGroups: nextGraphGroups } : {}),
   });
   writeAtomicFile(filePath, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;
