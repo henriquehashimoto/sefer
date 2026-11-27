@@ -4,6 +4,7 @@ import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import Sigma from 'sigma';
 import type { GraphData, GraphNode } from '../api.ts';
+import { THEME_CHANGE_EVENT } from '../theme/manager.ts';
 
 export type GraphPalette = {
   nodeDefault: string;
@@ -30,13 +31,13 @@ function readPalette(): GraphPalette {
   const style = getComputedStyle(document.documentElement);
   const pick = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   return {
-    nodeDefault: pick('--text-muted', '#7a7368'),
-    nodeUnresolved: pick('--text-faint', '#a1998c'),
-    nodeAccent: pick('--interactive-accent', '#8c5a2b'),
+    nodeDefault: pick('--graph-node', pick('--text-muted', '#7a7368')),
+    nodeUnresolved: pick('--graph-node-unresolved', pick('--text-faint', '#a1998c')),
+    nodeAccent: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
     nodeDim: pick('--background-modifier-border', '#e2dccf'),
-    edgeDefault: pick('--background-modifier-border', '#e2dccf'),
-    edgeHighlight: pick('--interactive-accent', '#8c5a2b'),
-    labelColor: pick('--text-normal', '#2a2723'),
+    edgeDefault: pick('--graph-line', pick('--background-modifier-border', '#e2dccf')),
+    edgeHighlight: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
+    labelColor: pick('--graph-text', pick('--text-normal', '#2a2723')),
     labelBg: pick('--background-secondary', '#f3efe6'),
   };
 }
@@ -76,11 +77,14 @@ export function GraphCanvas({
   const [themeTick, setThemeTick] = useState(0);
 
   useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!mq) return;
     const onChange = () => setThemeTick((t) => t + 1);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    window.addEventListener(THEME_CHANGE_EVENT, onChange);
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    mq?.addEventListener('change', onChange);
+    return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, onChange);
+      mq?.removeEventListener('change', onChange);
+    };
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: themeTick recria o canvas ao alternar tema claro/escuro

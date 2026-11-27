@@ -19,6 +19,7 @@ import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { createIndexer, type Indexer } from './index/indexer.ts';
 import { registerNoteRoutes } from './routes/notes.ts';
+import { registerSettingsRoutes } from './routes/settings.ts';
 
 const LoginBody = z.object({
   password: z.string().min(1).max(1024),
@@ -75,6 +76,7 @@ export function createApp({ db, config, indexer, now = Date.now }: AppDeps) {
 
   app.get('/api/me', (c) => c.json({ ok: true }));
   registerNoteRoutes(app, config.VAULT_DIR, noteIndexer);
+  registerSettingsRoutes(app, config.VAULT_DIR);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   if (config.WEB_DIST) {

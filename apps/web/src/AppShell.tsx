@@ -10,17 +10,20 @@ import {
   PanelLeft,
   PanelRight,
   Search,
+  Settings,
   Waypoints,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   type Backlink,
+  type ColorScheme,
   createFolder,
   deleteNote,
   fetchBacklinks,
   fetchNote,
   fetchNotes,
+  fetchSettings,
   fetchTags,
   fetchTree,
   logout,
@@ -29,14 +32,18 @@ import {
   saveNote,
   type TagCount,
   type TreeNode,
+  updateSettings,
+  type VaultSettings,
 } from './api.ts';
 import { BacklinksPanel } from './components/BacklinksPanel.tsx';
 import { ConflictModal, type ConflictState } from './components/ConflictModal.tsx';
 import { FileTree } from './components/FileTree.tsx';
 import { QuickSwitcher } from './components/QuickSwitcher.tsx';
 import { SearchPanel } from './components/SearchPanel.tsx';
+import { SettingsModal } from './components/SettingsModal.tsx';
 import { MarkdownEditor } from './editor/MarkdownEditor.tsx';
 import { GlobalGraphView } from './graph/GlobalGraphView.tsx';
+import { applyColorScheme, watchSystemColorScheme } from './theme/manager.ts';
 
 type LeftTab = 'files' | 'search';
 type MainView = 'notes' | 'graph' | 'calendar';
@@ -92,6 +99,8 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   const [rightOpen, setRightOpen] = useState(true);
   const [livePreview, setLivePreview] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<VaultSettings>({ colorScheme: 'system' });
 
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
@@ -121,6 +130,33 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3500);
   }, []);
+
+  useEffect(() => {
+    fetchSettings()
+      .then((res) => setSettings(res.settings))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    applyColorScheme(settings.colorScheme);
+    if (settings.colorScheme !== 'system') return;
+    return watchSystemColorScheme((prefersDark) => {
+      applyColorScheme('system', prefersDark);
+    });
+  }, [settings.colorScheme]);
+
+  const handleChangeColorScheme = useCallback(
+    async (colorScheme: ColorScheme) => {
+      setSettings((prev) => ({ ...prev, colorScheme }));
+      try {
+        const res = await updateSettings({ colorScheme });
+        setSettings(res.settings);
+      } catch {
+        showToast('Não foi possível salvar a aparência.');
+      }
+    },
+    [showToast],
+  );
 
   const refreshMetadata = useCallback(async (pathForBacklinks?: string | null) => {
     const [treeRes, notesRes, tagsRes] = await Promise.all([
@@ -463,10 +499,19 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         </button>
         <button
           type="button"
+          title="Configurações"
+          aria-label="Configurações"
+          onClick={() => setSettingsOpen(true)}
+          className={`mt-auto ${iconButton}`}
+        >
+          <Settings size={18} />
+        </button>
+        <button
+          type="button"
           title="Sair"
           aria-label="Sair"
           onClick={handleLogout}
-          className={`mt-auto ${iconButton}`}
+          className={iconButton}
         >
           <LogOut size={18} />
         </button>
@@ -655,6 +700,13 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         onClose={() => setSwitcherOpen(false)}
         onSelect={(p) => void openNote(p)}
         onCreate={(name) => void handleCreateNote(name)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        colorScheme={settings.colorScheme}
+        onChangeColorScheme={(mode) => void handleChangeColorScheme(mode)}
+        onClose={() => setSettingsOpen(false)}
       />
 
       {conflict && (

@@ -67,6 +67,12 @@ export type GraphData = {
   edges: GraphEdge[];
 };
 
+export type ColorScheme = 'system' | 'light' | 'dark';
+
+export type VaultSettings = {
+  colorScheme: ColorScheme;
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
   const res = await fetch(path, {
@@ -144,3 +150,11 @@ export const uploadAttachment = (file: File) => {
     body: form,
   });
 };
+
+export const fetchSettings = () => request<{ settings: VaultSettings }>('/api/settings');
+
+export const updateSettings = (patch: Partial<VaultSettings>) =>
+  request<{ settings: VaultSettings }>('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });

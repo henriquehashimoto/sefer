@@ -1,0 +1,37 @@
+import { expect, type Page, test } from '@playwright/test';
+import { base32Decode, generateTotp } from '../apps/server/src/auth/totp.ts';
+import { E2E_PASSWORD, E2E_SECRET } from './constants.ts';
+
+async function authenticate(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('Senha').fill(E2E_PASSWORD);
+  await page.getByLabel('Código 2FA').fill(generateTotp(base32Decode(E2E_SECRET), Date.now()));
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByTestId('markdown-editor')).toBeVisible();
+}
+
+test('alternar modo claro/escuro nas configurações atualiza classes CSS e persiste após reload', async ({
+  page,
+}) => {
+  await authenticate(page);
+
+  await page.getByRole('button', { name: 'Configurações' }).click();
+  await expect(page.getByRole('dialog', { name: 'Configurações' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Escuro' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-dark/);
+  await expect(page.locator('html')).toHaveCSS('--background-primary', '#1a1917');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/theme-dark/);
+
+  await page.getByRole('button', { name: 'Configurações' }).click();
+  await expect(page.getByRole('button', { name: 'Escuro' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  await page.getByRole('button', { name: 'Claro' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-light/);
+  await expect(page.locator('html')).toHaveCSS('--background-primary', '#fbf9f4');
+});
