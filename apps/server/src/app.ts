@@ -17,16 +17,19 @@ import { verifyTotp } from './auth/totp.ts';
 import { getUser } from './auth/users.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { createIndexer, type Indexer } from './index/indexer.ts';
+import { registerNoteRoutes } from './routes/notes.ts';
 
 const LoginBody = z.object({
   password: z.string().min(1).max(1024),
   code: z.string().regex(/^\d{6}$/),
 });
 
-export type AppDeps = { db: Db; config: Config; now?: () => number };
+export type AppDeps = { db: Db; config: Config; indexer?: Indexer; now?: () => number };
 
-export function createApp({ db, config, now = Date.now }: AppDeps) {
+export function createApp({ db, config, indexer, now = Date.now }: AppDeps) {
   const app = new Hono();
+  const noteIndexer = indexer ?? createIndexer(db, config.VAULT_DIR);
   const loginLimiter = createRateLimiter({ max: 5, windowMs: 15 * 60_000 });
   const secureCookie = config.NODE_ENV === 'production';
 
@@ -71,6 +74,7 @@ export function createApp({ db, config, now = Date.now }: AppDeps) {
   });
 
   app.get('/api/me', (c) => c.json({ ok: true }));
+  registerNoteRoutes(app, config.VAULT_DIR, noteIndexer);
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   if (config.WEB_DIST) {

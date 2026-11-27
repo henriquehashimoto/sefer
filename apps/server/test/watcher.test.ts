@@ -1,7 +1,7 @@
 import { mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { test } from 'vitest';
 import { openDb } from '../src/db.ts';
 import { createIndexer } from '../src/index/indexer.ts';
 import { startVaultWatcher } from '../src/index/watcher.ts';
