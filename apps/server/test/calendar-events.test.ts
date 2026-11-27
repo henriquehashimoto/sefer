@@ -1,0 +1,80 @@
+import { expect, test } from 'vitest';
+import { FAKE_EMAIL, WORK_CALENDAR } from './fake-google.ts';
+import { googleClient } from './google-helpers.ts';
+
+// Janela de uma semana ao redor do "agora" do Google falso (27/11/2026 12:00 UTC).
+const WEEK = '/api/calendar/events?from=2026-11-24T00:00:00Z&to=2026-12-01T00:00:00Z';
+
+test('lista as agendas da conta com nome e cor', async () => {
+  const { json, connect } = await googleClient();
+  await connect();
+  expect((await json('/api/calendar/calendars')).body).toEqual({
+    calendars: [
+      { id: FAKE_EMAIL, name: 'Pessoal', color: '#4285f4', primary: true },
+      { id: WORK_CALENDAR, name: 'Trabalho', color: '#0b8043', primary: false },
+    ],
+  });
+});
+
+test('lista os eventos de todas as agendas na janela pedida', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const res = await json(WEEK);
+  expect(res.status).toBe(200);
+  expect(res.body.stale).toBe(false);
+
+  const events = res.body.events as Array<Record<string, unknown>>;
+  expect(events.map((e) => e.title).sort()).toEqual(['Academia', 'Feriado', 'Reunião de equipe']);
+
+  const meeting = google.state.events.get(WORK_CALENDAR)?.[0];
+  expect(events.find((e) => e.title === 'Reunião de equipe')).toEqual({
+    id: 'reuniao',
+    calendarId: WORK_CALENDAR,
+    title: 'Reunião de equipe',
+    description: 'Pauta semanal',
+    allDay: false,
+    start: meeting?.start.dateTime,
+    end: meeting?.end.dateTime,
+    recurring: false,
+  });
+  const holiday = google.state.events.get(FAKE_EMAIL)?.find((e) => e.id === 'feriado');
+  expect(events.find((e) => e.title === 'Feriado')).toMatchObject({
+    allDay: true,
+    start: holiday?.start.date,
+    end: holiday?.end.date,
+    description: '',
+  });
+  expect(events.find((e) => e.title === 'Academia')).toMatchObject({ recurring: true });
+});
+
+test('a janela muda os eventos retornados (ocorrências da recorrência)', async () => {
+  const { json, connect } = await googleClient();
+  await connect();
+  const month = await json(
+    '/api/calendar/events?from=2026-11-20T00:00:00Z&to=2026-12-20T00:00:00Z',
+  );
+  const titles = (month.body.events as Array<{ title: string }>).map((e) => e.title);
+  expect(titles.filter((t) => t === 'Academia')).toHaveLength(3);
+});
+
+test('valida a janela e exige conta conectada', async () => {
+  const { json, connect } = await googleClient();
+  expect((await json(WEEK)).body).toEqual({ error: 'google_not_connected' });
+  await connect();
+  expect((await json('/api/calendar/events?from=ontem&to=hoje')).status).toBe(400);
+  expect(
+    (await json('/api/calendar/events?from=2026-12-01T00:00:00Z&to=2026-11-01T00:00:00Z')).status,
+  ).toBe(400);
+});
+
+test('guarda as agendas ocultas nas configurações do vault', async () => {
+  const { json } = await googleClient();
+  const saved = await json('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ hiddenCalendars: [WORK_CALENDAR] }),
+  });
+  expect(saved.status).toBe(200);
+  expect((await json('/api/settings')).body.settings).toMatchObject({
+    hiddenCalendars: [WORK_CALENDAR],
+  });
+});

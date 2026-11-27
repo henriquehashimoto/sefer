@@ -352,3 +352,36 @@ mark {
   border-radius: 3px;
   padding: 0 2px;
 }
+
+/* FullCalendar com as variáveis do tema (claro/escuro e temas do vault) */
+.sefer-calendar .fc {
+  --fc-border-color: var(--background-modifier-border);
+  --fc-page-bg-color: var(--background-primary);
+  --fc-neutral-bg-color: var(--background-secondary);
+  --fc-list-event-hover-bg-color: var(--background-modifier-hover);
+  --fc-today-bg-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+  --fc-now-indicator-color: var(--text-error);
+  --fc-button-text-color: var(--text-normal);
+  --fc-button-bg-color: var(--background-secondary);
+  --fc-button-border-color: var(--background-modifier-border);
+  --fc-button-hover-bg-color: var(--background-modifier-hover);
+  --fc-button-hover-border-color: var(--background-modifier-border);
+  --fc-button-active-bg-color: var(--interactive-accent);
+  --fc-button-active-border-color: var(--interactive-accent);
+  color: var(--text-normal);
+  font-size: 0.875rem;
+}
+
+.sefer-calendar .fc .fc-button {
+  font-size: 0.8125rem;
+}
+
+.sefer-calendar .fc .fc-button-active {
+  color: var(--text-on-accent);
+}
+
+.sefer-calendar .fc .fc-toolbar-title {
+  font-family: var(--font-reading);
+  font-size: 1.25rem;
+  text-transform: capitalize;
+}

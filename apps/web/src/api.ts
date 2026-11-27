@@ -80,6 +80,7 @@ export type VaultSettings = {
   theme: string | null;
   enabledSnippets: string[];
   graphGroups?: GraphColorGroupSetting[];
+  hiddenCalendars?: string[];
 };
 
 export type CssAsset = {
@@ -235,3 +236,8 @@ export const fetchGoogleStatus = () => request<GoogleStatus>('/api/google/status
 export const disconnectGoogle = () =>
   request<{ ok: true }>('/api/google/disconnect', { method: 'POST' });
 export const GOOGLE_CONNECT_URL = '/api/google/connect';
+export const fetchCalendars = () => request<{ calendars: Calendar[] }>('/api/calendar/calendars');
+export const fetchCalendarEvents = (from: string, to: string) =>
+  request<{ events: CalendarEvent[]; stale: boolean }>(
+    `/api/calendar/events?${new URLSearchParams({ from, to })}`,
+  );

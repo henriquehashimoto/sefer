@@ -31,3 +31,32 @@ test('conecta e desconecta a conta Google pelo OAuth', async ({ page }) => {
   await page.getByRole('button', { name: 'Desconectar' }).click();
   await expect(page.getByRole('button', { name: 'Conectar Google Agenda' })).toBeVisible();
 });
+
+test('mostra os eventos nas visões de mês, semana e dia e oculta uma agenda', async ({ page }) => {
+  await openConnectedCalendar(page);
+  const calendar = page.getByTestId('calendar');
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+  await expect(calendar.getByText('Feriado')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Semana', exact: true }).click();
+  await expect(calendar.locator('.fc-timeGridWeek-view')).toBeVisible();
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Dia', exact: true }).click();
+  await expect(calendar.locator('.fc-timeGridDay-view')).toBeVisible();
+  await expect(calendar.getByText('Academia')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Mês', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Trabalho' }).uncheck();
+  await expect(calendar.getByText('Reunião de equipe')).toBeHidden();
+  await expect(calendar.getByText('Feriado')).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Trabalho' })).not.toBeChecked();
+  await expect(calendar.getByText('Feriado')).toBeVisible();
+  await expect(calendar.getByText('Reunião de equipe')).toBeHidden();
+
+  await page.getByRole('checkbox', { name: 'Trabalho' }).check();
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+});

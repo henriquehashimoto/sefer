@@ -373,6 +373,20 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     [showToast],
   );
 
+  const hiddenCalendarsSaveSeqRef = useRef(0);
+  const handleChangeHiddenCalendars = useCallback(
+    (hiddenCalendars: string[]) => {
+      setSettings((prev) => ({ ...prev, hiddenCalendars }));
+      const seq = ++hiddenCalendarsSaveSeqRef.current;
+      void updateSettings({ hiddenCalendars })
+        .then((res) => {
+          if (hiddenCalendarsSaveSeqRef.current === seq) setSettings(res.settings);
+        })
+        .catch(() => showToast('Não foi possível salvar as agendas visíveis.'));
+    },
+    [showToast],
+  );
+
   const handleChangeGraphGroups = useCallback(
     (graphGroups: ColorGroup[]) => {
       setSettings((prev) => ({ ...prev, graphGroups }));
@@ -906,7 +920,11 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             onCreateNote={(name) => void handleCreateNote(name)}
           />
         ) : (
-          <CalendarView connectError={oauthReturn?.error} />
+          <CalendarView
+            connectError={oauthReturn?.error}
+            hiddenCalendars={settings.hiddenCalendars ?? []}
+            onHiddenCalendarsChange={handleChangeHiddenCalendars}
+          />
         )}
       </main>
 

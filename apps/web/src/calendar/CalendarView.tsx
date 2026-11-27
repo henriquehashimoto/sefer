@@ -6,6 +6,7 @@ import {
   GOOGLE_CONNECT_URL,
   type GoogleStatus,
 } from '../api.ts';
+import { CalendarBoard } from './CalendarBoard.tsx';
 
 const CONNECT_ERRORS: Record<string, string> = {
   access_denied: 'A conexão com o Google foi cancelada.',
@@ -17,7 +18,15 @@ const CONNECT_ERRORS: Record<string, string> = {
 const button =
   'inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-alt px-3 py-1.5 text-sm font-medium text-fg hover:bg-hover';
 
-export function CalendarView({ connectError }: { connectError?: string | null }) {
+export function CalendarView({
+  connectError,
+  hiddenCalendars,
+  onHiddenCalendarsChange,
+}: {
+  connectError?: string | null;
+  hiddenCalendars: string[];
+  onHiddenCalendarsChange: (hidden: string[]) => void;
+}) {
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [error, setError] = useState<string | null>(
     connectError ? (CONNECT_ERRORS[connectError] ?? 'Não foi possível conectar ao Google.') : null,
@@ -30,6 +39,10 @@ export function CalendarView({ connectError }: { connectError?: string | null })
   }, []);
 
   useEffect(loadStatus, [loadStatus]);
+
+  const handleGoogleError = useCallback(() => {
+    setError('Não foi possível carregar o Google Agenda.');
+  }, []);
 
   async function handleDisconnect() {
     try {
@@ -101,6 +114,11 @@ export function CalendarView({ connectError }: { connectError?: string | null })
           {error}
         </p>
       )}
+      <CalendarBoard
+        hiddenCalendars={hiddenCalendars}
+        onHiddenCalendarsChange={onHiddenCalendarsChange}
+        onGoogleError={handleGoogleError}
+      />
     </div>
   );
 }

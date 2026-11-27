@@ -40,6 +40,7 @@ export const VaultSettingsSchema = z.object({
   theme: z.string().min(1).max(80).nullable().default(null),
   enabledSnippets: z.array(z.string().min(1).max(80)).default([]),
   graphGroups: z.array(GraphColorGroupSchema).max(50).optional(),
+  hiddenCalendars: z.array(z.string().min(1).max(300)).max(200).optional(),
 });
 
 export const VaultSettingsPatchSchema = z.object({
@@ -47,6 +48,7 @@ export const VaultSettingsPatchSchema = z.object({
   theme: z.string().min(1).max(80).nullable().optional(),
   enabledSnippets: z.array(z.string().min(1).max(80)).optional(),
   graphGroups: z.array(GraphColorGroupSchema).max(50).optional(),
+  hiddenCalendars: z.array(z.string().min(1).max(300)).max(200).optional(),
 });
 
 export type VaultSettings = z.infer<typeof VaultSettingsSchema>;
@@ -187,6 +189,7 @@ export function updateSettings(vaultDir: string, patch: VaultSettingsPatch): Vau
     theme: nextTheme,
     enabledSnippets: nextSnippets,
     ...(nextGraphGroups !== undefined ? { graphGroups: nextGraphGroups } : {}),
+    ...(patch.hiddenCalendars !== undefined ? { hiddenCalendars: patch.hiddenCalendars } : {}),
   });
   writeAtomicFile(filePath, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;

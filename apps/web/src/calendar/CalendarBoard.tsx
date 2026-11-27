@@ -1,0 +1,117 @@
+import type { DatesSetArg, EventInput as FcEventInput } from '@fullcalendar/core';
+import ptBrLocale from '@fullcalendar/core/locales/pt-br';
+import dayGridPlugin from '@fullcalendar/daygrid';
+import interactionPlugin from '@fullcalendar/interaction';
+import FullCalendar from '@fullcalendar/react';
+import timeGridPlugin from '@fullcalendar/timegrid';
+import { useEffect, useMemo, useState } from 'react';
+import { type Calendar, type CalendarEvent, fetchCalendarEvents, fetchCalendars } from '../api.ts';
+
+type Range = { from: string; to: string };
+
+export function CalendarBoard({
+  hiddenCalendars,
+  onHiddenCalendarsChange,
+  onGoogleError,
+}: {
+  hiddenCalendars: string[];
+  onHiddenCalendarsChange: (hidden: string[]) => void;
+  onGoogleError: (err: unknown) => void;
+}) {
+  const [calendars, setCalendars] = useState<Calendar[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [range, setRange] = useState<Range | null>(null);
+
+  useEffect(() => {
+    fetchCalendars()
+      .then((res) => setCalendars(res.calendars))
+      .catch(onGoogleError);
+  }, [onGoogleError]);
+
+  useEffect(() => {
+    if (!range) return;
+    let cancelled = false;
+    fetchCalendarEvents(range.from, range.to)
+      .then((res) => {
+        if (!cancelled) setEvents(res.events);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) onGoogleError(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range, onGoogleError]);
+
+  const colors = useMemo(() => new Map(calendars.map((c) => [c.id, c.color])), [calendars]);
+  const hidden = useMemo(() => new Set(hiddenCalendars), [hiddenCalendars]);
+
+  const fcEvents = useMemo<FcEventInput[]>(
+    () =>
+      events
+        .filter((e) => !hidden.has(e.calendarId))
+        .map((e) => ({
+          id: `${e.calendarId}|${e.id}`,
+          title: e.title,
+          start: e.start,
+          end: e.end,
+          allDay: e.allDay,
+          backgroundColor: colors.get(e.calendarId),
+          borderColor: colors.get(e.calendarId),
+          extendedProps: { event: e },
+        })),
+    [events, hidden, colors],
+  );
+
+  function toggle(calendarId: string) {
+    onHiddenCalendarsChange(
+      hidden.has(calendarId)
+        ? hiddenCalendars.filter((id) => id !== calendarId)
+        : [...hiddenCalendars, calendarId],
+    );
+  }
+
+  const handleDatesSet = (arg: DatesSetArg) => {
+    const next = { from: arg.start.toISOString(), to: arg.end.toISOString() };
+    setRange((prev) => (prev?.from === next.from && prev.to === next.to ? prev : next));
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <aside className="hidden w-56 shrink-0 border-r border-line p-3 md:block">
+        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Agendas</h2>
+        <ul className="space-y-1" aria-label="Agendas">
+          {calendars.map((cal) => (
+            <li key={cal.id}>
+              <label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-hover">
+                <input
+                  type="checkbox"
+                  checked={!hidden.has(cal.id)}
+                  onChange={() => toggle(cal.id)}
+                  style={{ accentColor: cal.color }}
+                />
+                <span className="truncate">{cal.name}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <div className="sefer-calendar min-h-0 flex-1 overflow-auto p-3" data-testid="calendar">
+        <FullCalendar
+          plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+          locale={ptBrLocale}
+          initialView="dayGridMonth"
+          headerToolbar={{
+            left: 'prev,today,next',
+            center: 'title',
+            right: 'dayGridMonth,timeGridWeek,timeGridDay',
+          }}
+          height="100%"
+          nowIndicator
+          events={fcEvents}
+          datesSet={handleDatesSet}
+        />
+      </div>
+    </div>
+  );
+}
