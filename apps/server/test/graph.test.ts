@@ -91,3 +91,49 @@ test('GET /api/graph retorna notas indexadas, pastas, tags, grau e arestas resol
     { source: 'Bem-vindo.md', target: 'Projetos/Sefer.md', isEmbed: false },
   ]);
 });
+
+test('GET /api/graph inclui links para notas não criadas ignorando anexos e respeita unresolved=false', async () => {
+  const { req } = await authClient();
+
+  await req('/api/note?path=A.md', {
+    method: 'PUT',
+    body: JSON.stringify({
+      content: '# A\n\nVeja [[Nota Futura]], [[nota futura|outra]] e ![[foto.png]] e ![[doc.pdf]].',
+      baseHash: null,
+    }),
+  });
+  await req('/api/note?path=B.md', {
+    method: 'PUT',
+    body: JSON.stringify({ content: '# B\n\nTambém aponta para [[Nota Futura]].', baseHash: null }),
+  });
+
+  const withUnresolved = (await (await req('/api/graph')).json()) as {
+    nodes: { id: string; label: string; path: string | null; exists: boolean; degree: number }[];
+    edges: { source: string; target: string }[];
+  };
+
+  const ghost = withUnresolved.nodes.find((n) => !n.exists);
+  expect(ghost).toEqual({
+    id: 'unresolved:nota futura',
+    label: 'Nota Futura',
+    path: null,
+    folder: '',
+    tags: [],
+    exists: false,
+    degree: 2,
+  });
+  // Anexos não aparecem como nós
+  expect(withUnresolved.nodes.some((n) => n.label.includes('foto.png'))).toBe(false);
+  expect(withUnresolved.nodes.some((n) => n.label.includes('doc.pdf'))).toBe(false);
+  expect(withUnresolved.edges).toEqual([
+    { source: 'A.md', target: 'unresolved:nota futura', isEmbed: false },
+    { source: 'B.md', target: 'unresolved:nota futura', isEmbed: false },
+  ]);
+
+  const withoutUnresolved = (await (await req('/api/graph?unresolved=false')).json()) as {
+    nodes: { exists: boolean }[];
+    edges: unknown[];
+  };
+  expect(withoutUnresolved.nodes.every((n) => n.exists)).toBe(true);
+  expect(withoutUnresolved.edges).toEqual([]);
+});

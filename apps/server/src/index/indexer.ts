@@ -66,6 +66,7 @@ export type Indexer = {
 };
 
 const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+const BINARY_ATTACHMENT_RE = /\.(png|jpe?g|gif|webp|avif|pdf)$/i;
 
 function stripMd(p: string): string {
   return p.replace(/\.md$/i, '');
@@ -311,7 +312,8 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     }));
   }
 
-  function getGraph(_options: GraphOptions = {}): GraphData {
+  function getGraph(options: GraphOptions = {}): GraphData {
+    const includeUnresolved = options.includeUnresolved ?? true;
     const noteRows = db.prepare('select path, title from notes').all() as {
       path: string;
       title: string;
@@ -358,14 +360,34 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     const edgeSet = new Set<string>();
     const edges: GraphEdge[] = [];
     for (const row of linkRows) {
-      if (!row.target_path || row.source_path === row.target_path) continue;
-      if (!nodesById.has(row.source_path) || !nodesById.has(row.target_path)) continue;
-      const key = `${row.source_path}\0${row.target_path}`;
+      if (!nodesById.has(row.source_path)) continue;
+
+      let targetId = row.target_path;
+      if (!targetId) {
+        if (!includeUnresolved) continue;
+        const cleanRaw = row.target_raw.trim();
+        if (!cleanRaw || BINARY_ATTACHMENT_RE.test(cleanRaw)) continue;
+        targetId = `unresolved:${stripMd(cleanRaw).toLowerCase()}`;
+        if (!nodesById.has(targetId)) {
+          nodesById.set(targetId, {
+            id: targetId,
+            label: stripMd(cleanRaw),
+            path: null,
+            folder: '',
+            tags: [],
+            exists: false,
+            degree: 0,
+          });
+        }
+      }
+
+      if (row.source_path === targetId || !nodesById.has(targetId)) continue;
+      const key = `${row.source_path}\0${targetId}`;
       if (edgeSet.has(key)) continue;
       edgeSet.add(key);
       edges.push({
         source: row.source_path,
-        target: row.target_path,
+        target: targetId,
         isEmbed: row.is_embed === 1,
       });
     }

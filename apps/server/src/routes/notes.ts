@@ -57,7 +57,10 @@ export function registerNoteRoutes(app: Hono, vaultDir: string, indexer: Indexer
 
   app.get('/api/tags', (c) => c.json({ tags: indexer.listTags() }));
 
-  app.get('/api/graph', (c) => c.json(indexer.getGraph()));
+  app.get('/api/graph', (c) => {
+    const includeUnresolved = c.req.query('unresolved') !== 'false';
+    return c.json(indexer.getGraph({ includeUnresolved }));
+  });
 
   app.get('/api/search', (c) => {
     const q = c.req.query('q') ?? '';
