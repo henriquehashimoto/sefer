@@ -294,3 +294,32 @@ test('valida a edição e repassa a recusa do Google', async () => {
   );
   expect(missing).toMatchObject({ status: 502, body: { error: 'google_error', status: 404 } });
 });
+
+test('exclui um evento e, na recorrência, só a ocorrência escolhida', async () => {
+  const { json, connect, google } = await googleClient();
+  await connect();
+  const del = (id: string, calendarId: string) =>
+    json(`/api/calendar/events/${id}?calendarId=${encodeURIComponent(calendarId)}`, {
+      method: 'DELETE',
+    });
+
+  expect(await del('reuniao', WORK_CALENDAR)).toEqual({ status: 200, body: { ok: true } });
+  expect(google.state.events.get(WORK_CALENDAR)).toEqual([]);
+
+  const academia = () =>
+    google.state.events.get(FAKE_EMAIL)?.filter((e) => e.recurringEventId === 'academia') ?? [];
+  const [first, ...rest] = academia();
+  expect((await del(first?.id ?? '', FAKE_EMAIL)).status).toBe(200);
+  expect(academia()).toEqual(rest);
+
+  expect((await json('/api/calendar/events/feriado', { method: 'DELETE' })).status).toBe(400);
+  expect(await del('nao-existe', FAKE_EMAIL)).toMatchObject({ status: 502 });
+
+  google.state.mode = 'down';
+  expect(await del('feriado', FAKE_EMAIL)).toEqual({
+    status: 503,
+    body: { error: 'google_unavailable' },
+  });
+  google.state.mode = 'ok';
+  expect(google.state.events.get(FAKE_EMAIL)?.some((e) => e.id === 'feriado')).toBe(true);
+});

@@ -251,3 +251,8 @@ export const updateCalendarEvent = (id: string, input: EventInput) =>
     method: 'PATCH',
     body: JSON.stringify(input),
   });
+export const deleteCalendarEvent = (id: string, calendarId: string) =>
+  request<{ ok: true }>(
+    `/api/calendar/events/${encodeURIComponent(id)}?${new URLSearchParams({ calendarId })}`,
+    { method: 'DELETE' },
+  );

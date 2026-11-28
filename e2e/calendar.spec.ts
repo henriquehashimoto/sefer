@@ -210,3 +210,39 @@ test('move, redimensiona e edita um evento; se o Google recusar, desfaz', async 
   );
   await expectTimes('13:00', '15:00');
 });
+
+test('exclui um evento após confirmação e mantém o evento se o Google falhar', async ({
+  page,
+  request,
+}) => {
+  await openConnectedCalendar(page);
+  const calendar = page.getByTestId('calendar');
+  const dialog = page.getByRole('dialog', { name: 'Editar evento' });
+
+  await request.post(`${E2E_GOOGLE_URL}/__control`, { data: { mode: 'down' } });
+  page.once('dialog', (d) => void d.accept());
+  await calendar.getByText('Reunião de equipe').click();
+  await dialog.getByRole('button', { name: 'Excluir' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'O Google não respondeu. Tente de novo em instantes.',
+  );
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
+
+  await request.post(`${E2E_GOOGLE_URL}/__control`, { data: { mode: 'ok' } });
+  let confirmMessage = '';
+  page.once('dialog', (d) => {
+    confirmMessage = d.message();
+    void d.accept();
+  });
+  await calendar.getByText('Reunião de equipe').click();
+  await dialog.getByRole('button', { name: 'Excluir' }).click();
+  await expect(dialog).toBeHidden();
+  expect(confirmMessage).toBe('Excluir "Reunião de equipe"?');
+  await expect(calendar.getByText('Reunião de equipe')).toBeHidden();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await expect(calendar.getByText('Feriado')).toBeVisible();
+  await expect(calendar.getByText('Reunião de equipe')).toBeHidden();
+});

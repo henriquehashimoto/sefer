@@ -11,11 +11,13 @@ export function EventModal({
   draft: initial,
   calendars,
   onSave,
+  onDelete,
   onClose,
 }: {
   draft: EventDraft;
   calendars: Calendar[];
   onSave: (input: EventInput) => Promise<void>;
+  onDelete?: () => Promise<void>;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
@@ -42,6 +44,20 @@ export function EventModal({
       await onSave(draftToInput(draft));
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : 'Não foi possível salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!onDelete) return;
+    const scope = initial.recurring ? ' (só esta ocorrência)' : '';
+    if (!window.confirm(`Excluir "${initial.title}"${scope}?`)) return;
+    setSaving(true);
+    try {
+      await onDelete();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Não foi possível excluir.');
     } finally {
       setSaving(false);
     }
@@ -153,6 +169,16 @@ export function EventModal({
         )}
 
         <div className="flex justify-end gap-2">
+          {onDelete && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleDelete()}
+              className="mr-auto rounded-lg px-3 py-1.5 text-sm text-danger hover:bg-hover disabled:opacity-60"
+            >
+              Excluir
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

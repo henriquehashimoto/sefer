@@ -200,6 +200,19 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
     }
   });
 
+  app.delete('/api/calendar/events/:id', async (c) => {
+    const calendarId = c.req.query('calendarId');
+    if (!calendarId) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      await google.api(`/calendars/${enc(calendarId)}/events/${enc(c.req.param('id'))}`, {
+        method: 'DELETE',
+      });
+      return c.json({ ok: true });
+    } catch (err) {
+      return handleGoogleError(c, err);
+    }
+  });
+
   app.get('/api/calendar/events', async (c) => {
     const window = WindowQuery.safeParse(c.req.query());
     if (!window.success) return c.json({ error: 'invalid_request' }, 400);

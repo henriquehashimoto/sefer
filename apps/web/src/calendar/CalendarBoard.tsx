@@ -18,6 +18,7 @@ import {
   type Calendar,
   type CalendarEvent,
   createCalendarEvent,
+  deleteCalendarEvent,
   type EventInput,
   fetchCalendarEvents,
   fetchCalendars,
@@ -118,6 +119,18 @@ export function CalendarBoard({
     }
   }
 
+  async function handleDelete() {
+    if (!draft?.id) return;
+    const { id, calendarId } = draft;
+    try {
+      await deleteCalendarEvent(id, calendarId);
+      setEvents((prev) => prev.filter((e) => !(e.id === id && e.calendarId === calendarId)));
+      setDraft(null);
+    } catch (err) {
+      throw writeError(err, 'Não foi possível excluir o evento.');
+    }
+  }
+
   const sourceEvent = (fc: EventApi) => fc.extendedProps.event as CalendarEvent;
 
   const handleEventClick = (arg: EventClickArg) => setDraft(draftFromEvent(sourceEvent(arg.event)));
@@ -209,6 +222,7 @@ export function CalendarBoard({
           draft={draft}
           calendars={calendars}
           onSave={handleSave}
+          onDelete={draft.id ? handleDelete : undefined}
           onClose={() => setDraft(null)}
         />
       )}
