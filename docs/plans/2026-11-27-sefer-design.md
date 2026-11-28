@@ -163,6 +163,7 @@ Mac (opcional): ~/vault ◄── Syncthing/git ──► /vault
 | F2 Grafo | Grafo global e local com filtros |
 | F3 Temas | Sistema de temas e snippets, claro/escuro, um tema padrão bem acabado |
 | F4 Agenda | OAuth do Google, visões do calendário, CRUD de eventos |
+| F4.5 Agenda do dia | Visão diária do calendário numa aba do painel direito, com navegação entre dias, criação e edição de eventos |
 | F5 Ligações | Nota por evento, daily notes, notas de evento no grafo, mini calendário no painel direito (clicar num dia abre a daily note) |
 | Depois | Sintaxe `@data`, PWA, Tauri |
 
