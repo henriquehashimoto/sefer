@@ -198,12 +198,10 @@ export function useEditableCalendar({
     setRange((prev) => (prev?.from === next.from && prev.to === next.to ? prev : next));
   };
 
-  /** Só leitura: eventos da janela visível. */
-  const viewProps = { events: fcEvents, datesSet: handleDatesSet } satisfies CalendarOptions;
-
-  /** Leitura + criação, edição, movimento e exclusão. */
+  /** Props do FullCalendar: eventos da janela visível + criação, edição, movimento e exclusão. */
   const editProps = {
-    ...viewProps,
+    events: fcEvents,
+    datesSet: handleDatesSet,
     selectable: true,
     select: handleSelect,
     editable: true,
@@ -223,5 +221,5 @@ export function useEditableCalendar({
     />
   );
 
-  return { calendars, stale, viewProps, editProps, modal };
+  return { calendars, stale, editProps, modal };
 }

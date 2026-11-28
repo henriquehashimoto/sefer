@@ -1,5 +1,6 @@
 import type { DatesSetArg } from '@fullcalendar/core';
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
+import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -60,11 +61,11 @@ function DayGrid({
 }) {
   const calendarRef = useRef<FullCalendar>(null);
   const [day, setDay] = useState(() => new Date());
-  const { stale, viewProps } = useEditableCalendar({ hiddenCalendars, onGoogleError });
+  const { stale, editProps, modal } = useEditableCalendar({ hiddenCalendars, onGoogleError });
   const api = () => calendarRef.current?.getApi();
 
   const handleDatesSet = (arg: DatesSetArg) => {
-    viewProps.datesSet(arg);
+    editProps.datesSet(arg);
     setDay(arg.start);
   };
 
@@ -113,7 +114,7 @@ function DayGrid({
         {stale && <StaleNotice />}
         <FullCalendar
           ref={calendarRef}
-          plugins={[timeGridPlugin]}
+          plugins={[timeGridPlugin, interactionPlugin]}
           locale={ptBrLocale}
           initialView="timeGridDay"
           initialDate={day}
@@ -122,10 +123,11 @@ function DayGrid({
           height="100%"
           nowIndicator
           scrollTime="07:00:00"
-          {...viewProps}
+          {...editProps}
           datesSet={handleDatesSet}
         />
       </div>
+      {modal}
     </div>
   );
 }
