@@ -1,13 +1,7 @@
 import { CalendarDays, LogOut, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import {
-  ApiError,
-  disconnectGoogle,
-  fetchGoogleStatus,
-  GOOGLE_CONNECT_URL,
-  type GoogleStatus,
-} from '../api.ts';
-import { CalendarBoard, googleErrorMessage } from './CalendarBoard.tsx';
+import { disconnectGoogle } from '../api.ts';
+import { CalendarBoard } from './CalendarBoard.tsx';
+import { connectGoogle as connect, useGoogleConnection } from './hooks.tsx';
 
 const CONNECT_ERRORS: Record<string, string> = {
   access_denied: 'A conexão com o Google foi cancelada.',
@@ -28,40 +22,21 @@ export function CalendarView({
   hiddenCalendars: string[];
   onHiddenCalendarsChange: (hidden: string[]) => void;
 }) {
-  const [status, setStatus] = useState<GoogleStatus | null>(null);
-  const [error, setError] = useState<string | null>(
-    connectError ? (CONNECT_ERRORS[connectError] ?? 'Não foi possível conectar ao Google.') : null,
-  );
-
-  const loadStatus = useCallback(() => {
-    fetchGoogleStatus()
-      .then(setStatus)
-      .catch(() => setError('Não foi possível consultar a conexão com o Google.'));
-  }, []);
-
-  useEffect(loadStatus, [loadStatus]);
-
-  const [needsReconnect, setNeedsReconnect] = useState(false);
-  const handleGoogleError = useCallback(
-    (err: unknown, fallback = 'Não foi possível carregar o Google Agenda.') => {
-      if (err instanceof ApiError && err.code === 'google_reauth_required') setNeedsReconnect(true);
-      else setError(googleErrorMessage(err, fallback));
-    },
-    [],
-  );
+  const { status, error, setError, needsReconnect, handleGoogleError, reloadStatus } =
+    useGoogleConnection(
+      connectError
+        ? (CONNECT_ERRORS[connectError] ?? 'Não foi possível conectar ao Google.')
+        : null,
+    );
 
   async function handleDisconnect() {
     try {
       await disconnectGoogle();
-      loadStatus();
+      reloadStatus();
     } catch {
       setError('Não foi possível desconectar a conta Google.');
     }
   }
-
-  const connect = () => {
-    window.location.href = GOOGLE_CONNECT_URL;
-  };
 
   if (!status) {
     return (
