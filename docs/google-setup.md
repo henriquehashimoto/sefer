@@ -39,6 +39,8 @@ GOOGLE_TOKEN_KEY=$(openssl rand -base64 32)
 
 Gere a chave com `openssl rand -base64 32` e cole o resultado (o `.env` não executa comandos).
 
+O redirect enviado ao Google é `PUBLIC_ORIGIN` + `/api/google/callback` e precisa bater exatamente com um dos URIs do passo 3 (senão o Google responde `redirect_uri_mismatch`). No `.env` de desenvolvimento, não defina `PUBLIC_ORIGIN` nem `NODE_ENV=production` (o bloco de produção do `.env.example` é só para a VPS).
+
 ## 5. Conectar
 
 1. Reinicie o servidor (`pnpm dev` ou o container na VPS).
