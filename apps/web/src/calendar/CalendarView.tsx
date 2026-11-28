@@ -1,4 +1,4 @@
-import { CalendarDays, LogOut } from 'lucide-react';
+import { CalendarDays, LogOut, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
@@ -127,9 +127,17 @@ export function CalendarView({
         </div>
       )}
       {error && (
-        <p role="alert" className="px-4 py-2 text-sm text-danger">
-          {error}
-        </p>
+        <div className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-danger">
+          <p role="alert">{error}</p>
+          <button
+            type="button"
+            aria-label="Fechar aviso"
+            onClick={() => setError(null)}
+            className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"
+          >
+            <X size={14} />
+          </button>
+        </div>
       )}
       <CalendarBoard
         hiddenCalendars={hiddenCalendars}

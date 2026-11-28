@@ -40,6 +40,8 @@ test('mostra os eventos nas visões de mês, semana e dia e oculta uma agenda', 
   const calendar = page.getByTestId('calendar');
   await expect(calendar.getByText('Reunião de equipe')).toBeVisible();
   await expect(calendar.getByText('Feriado')).toBeVisible();
+  // Evento de dia inteiro de vários dias (pode quebrar em dois segmentos na virada da semana).
+  await expect(calendar.getByText('Conferência').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Semana', exact: true }).click();
   await expect(calendar.locator('.fc-timeGridWeek-view')).toBeVisible();
@@ -209,6 +211,8 @@ test('move, redimensiona e edita um evento; se o Google recusar, desfaz', async 
     'O Google não respondeu. Tente de novo em instantes.',
   );
   await expectTimes('13:00', '15:00');
+  await page.getByRole('button', { name: 'Fechar aviso' }).click();
+  await expect(page.getByRole('alert')).toBeHidden();
 });
 
 test('exclui um evento após confirmação e mantém o evento se o Google falhar', async ({

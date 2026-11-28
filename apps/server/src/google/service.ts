@@ -194,11 +194,13 @@ export function createGoogleClient({
         redirect_uri: redirectUri,
       });
       if (!res.refresh_token) throw new GoogleRequestError(400, 'sem refresh token');
-      const primary = (await (await call(res.access_token, '/calendars/primary')).json()) as {
-        id: string;
-      };
+      const primaryRes = await call(res.access_token, '/calendars/primary');
+      if (primaryRes.status >= 500) throw new GoogleUnavailableError('Google fora do ar');
+      if (!primaryRes.ok) throw new GoogleRequestError(primaryRes.status, 'primary_calendar');
+      // O id da agenda principal é o e-mail da conta.
+      const { id: email } = (await primaryRes.json()) as { id: string };
       db.prepare('delete from google_account').run(); // v1: uma conta só
-      saveTokens(primary.id, primary.id, {
+      saveTokens(email, email, {
         accessToken: res.access_token,
         refreshToken: res.refresh_token,
         expiresAt: now() + res.expires_in * 1000,
@@ -208,10 +210,16 @@ export function createGoogleClient({
 
     async disconnect() {
       if (!configured || !loadAccount()) return;
-      const { tokens } = currentTokens();
+      let refreshToken: string | null = null;
+      try {
+        refreshToken = currentTokens().tokens.refreshToken;
+      } catch {
+        // Chave trocada ou dado corrompido: ainda assim apaga a conexão local.
+      }
       db.prepare('delete from google_account').run();
+      if (!refreshToken) return;
       // Melhor esforço: o token local já foi apagado mesmo se o Google não responder.
-      await send(`${urls.revoke}?token=${encodeURIComponent(tokens.refreshToken)}`, {
+      await send(`${urls.revoke}?token=${encodeURIComponent(refreshToken)}`, {
         method: 'POST',
       }).catch(() => undefined);
     },

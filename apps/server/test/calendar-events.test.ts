@@ -25,7 +25,12 @@ test('lista os eventos de todas as agendas na janela pedida', async () => {
   expect(res.body.stale).toBe(false);
 
   const events = res.body.events as Array<Record<string, unknown>>;
-  expect(events.map((e) => e.title).sort()).toEqual(['Academia', 'Feriado', 'Reunião de equipe']);
+  expect(events.map((e) => e.title).sort()).toEqual([
+    'Academia',
+    'Conferência',
+    'Feriado',
+    'Reunião de equipe',
+  ]);
 
   const meeting = google.state.events.get(WORK_CALENDAR)?.[0];
   expect(events.find((e) => e.title === 'Reunião de equipe')).toEqual({
@@ -46,6 +51,12 @@ test('lista os eventos de todas as agendas na janela pedida', async () => {
     description: '',
   });
   expect(events.find((e) => e.title === 'Academia')).toMatchObject({ recurring: true });
+  const conference = google.state.events.get(FAKE_EMAIL)?.find((e) => e.id === 'conferencia');
+  expect(events.find((e) => e.title === 'Conferência')).toMatchObject({
+    allDay: true,
+    start: conference?.start.date,
+    end: conference?.end.date,
+  });
 });
 
 test('a janela muda os eventos retornados (ocorrências da recorrência)', async () => {

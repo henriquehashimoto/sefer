@@ -18,3 +18,12 @@ test('mantém caminhos absolutos', () => {
 test('rejeita porta inválida', () => {
   expect(() => loadConfig({ PORT: 'abc' })).toThrow();
 });
+
+test('recusa GOOGLE_BASE_URL (Google falso) em produção', () => {
+  expect(() =>
+    loadConfig({ NODE_ENV: 'production', GOOGLE_BASE_URL: 'http://127.0.0.1:8789' }),
+  ).toThrow();
+  expect(
+    loadConfig({ NODE_ENV: 'test', GOOGLE_BASE_URL: 'http://127.0.0.1:8789' }).GOOGLE_BASE_URL,
+  ).toBe('http://127.0.0.1:8789');
+});

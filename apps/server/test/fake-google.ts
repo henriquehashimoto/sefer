@@ -56,6 +56,12 @@ function seedEvents(nowMs: number): Map<string, FakeEvent[]> {
           start: { date: localDate(today) },
           end: { date: localDate(tomorrow) },
         },
+        {
+          id: 'conferencia',
+          summary: 'Conferência',
+          start: { date: localDate(new Date(nowMs + 3 * 86_400_000)) },
+          end: { date: localDate(new Date(nowMs + 6 * 86_400_000)) },
+        },
         ...weekly,
       ],
     ],

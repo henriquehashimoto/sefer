@@ -76,3 +76,11 @@ test('renova o access token expirado sem intervenção do usuário', async () =>
   expect((await json('/api/calendar/calendars')).status).toBe(200);
   expect(google.state.tokenRequests).toBe(3);
 });
+
+test('desconecta mesmo quando os tokens guardados não podem ser decifrados', async () => {
+  const { json, connect, db } = await googleClient();
+  await connect();
+  db.prepare("update google_account set tokens = 'v1.corrompido'").run();
+  expect((await json('/api/google/disconnect', { method: 'POST' })).status).toBe(200);
+  expect((await json('/api/google/status')).body).toMatchObject({ connected: false });
+});
