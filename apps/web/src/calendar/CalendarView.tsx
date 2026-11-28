@@ -1,7 +1,8 @@
-import { CalendarDays, LogOut, X } from 'lucide-react';
+import { CalendarDays, LogOut } from 'lucide-react';
 import { disconnectGoogle } from '../api.ts';
 import { CalendarBoard } from './CalendarBoard.tsx';
 import { connectGoogle as connect, useGoogleConnection } from './hooks.tsx';
+import { calendarButton as button, ErrorNotice, ReconnectNotice } from './notices.tsx';
 
 const CONNECT_ERRORS: Record<string, string> = {
   access_denied: 'A conexão com o Google foi cancelada.',
@@ -9,9 +10,6 @@ const CONNECT_ERRORS: Record<string, string> = {
   google_unavailable: 'O Google não respondeu. Tente de novo em instantes.',
   not_configured: 'O Google Agenda não está configurado no servidor.',
 };
-
-const button =
-  'inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-alt px-3 py-1.5 text-sm font-medium text-fg hover:bg-hover';
 
 export function CalendarView({
   connectError,
@@ -90,30 +88,8 @@ export function CalendarView({
           </button>
         </div>
       </header>
-      {needsReconnect && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 border-b border-line bg-bg-alt px-4 py-2 text-sm"
-        >
-          <span>A conexão com o Google expirou ou foi revogada.</span>
-          <button type="button" className={button} onClick={connect}>
-            Reconectar
-          </button>
-        </div>
-      )}
-      {error && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-danger">
-          <p role="alert">{error}</p>
-          <button
-            type="button"
-            aria-label="Fechar aviso"
-            onClick={() => setError(null)}
-            className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {needsReconnect && <ReconnectNotice />}
+      {error && <ErrorNotice message={error} onClose={() => setError(null)} />}
       <CalendarBoard
         hiddenCalendars={hiddenCalendars}
         onHiddenCalendarsChange={onHiddenCalendarsChange}

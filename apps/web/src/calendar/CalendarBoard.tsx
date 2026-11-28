@@ -4,14 +4,7 @@ import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { type GoogleErrorHandler, useEditableCalendar } from './hooks.tsx';
-
-export function StaleNotice() {
-  return (
-    <p role="status" className="mb-2 rounded-md bg-bg-alt px-3 py-1.5 text-xs text-muted">
-      Desatualizado: o Google não respondeu, mostrando a última versão carregada.
-    </p>
-  );
-}
+import { StaleNotice } from './notices.tsx';
 
 export function CalendarBoard({
   hiddenCalendars,

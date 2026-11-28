@@ -45,8 +45,8 @@ import {
   type VaultSettings,
 } from './api.ts';
 import { CalendarView } from './calendar/CalendarView.tsx';
-import { BacklinksPanel } from './components/BacklinksPanel.tsx';
 import { ConflictModal, type ConflictState } from './components/ConflictModal.tsx';
+import { ContextPanel } from './components/ContextPanel.tsx';
 import { FileTree } from './components/FileTree.tsx';
 import { QuickSwitcher } from './components/QuickSwitcher.tsx';
 import { SearchPanel } from './components/SearchPanel.tsx';
@@ -931,12 +931,14 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       {/* Painel direito: Grafo local e Backlinks */}
       {rightOpen && mainView === 'notes' && (
         <div className="hidden lg:flex">
-          <BacklinksPanel
+          <ContextPanel
             activePath={activePath}
             graphRevision={graphRevision}
             backlinks={backlinks}
+            hiddenCalendars={settings.hiddenCalendars ?? []}
             onSelect={(p) => void openNote(p)}
             onCreateNote={(name) => void handleCreateNote(name)}
+            onOpenCalendar={() => setMainView('calendar')}
           />
         </div>
       )}

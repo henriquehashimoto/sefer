@@ -250,3 +250,58 @@ test('exclui um evento após confirmação e mantém o evento se o Google falhar
   await expect(calendar.getByText('Feriado')).toBeVisible();
   await expect(calendar.getByText('Reunião de equipe')).toBeHidden();
 });
+
+test('aba Agenda no painel direito mostra o dia, navega entre dias e respeita agendas ocultas', async ({
+  page,
+  request,
+}) => {
+  await openConnectedCalendar(page);
+  await page.getByRole('button', { name: 'Notas' }).click();
+  await page.getByRole('tab', { name: 'Agenda' }).click();
+  const agenda = page.getByTestId('day-agenda');
+  await expect(agenda.getByText('Reunião de equipe')).toBeVisible();
+  await expect(agenda.getByText('Feriado')).toBeVisible();
+  await expect(agenda.getByText('Academia')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Próximo dia' }).click();
+  await expect(agenda.getByText('Reunião de equipe')).toBeHidden();
+  await page.getByRole('button', { name: 'Hoje', exact: true }).click();
+  await expect(agenda.getByText('Reunião de equipe')).toBeVisible();
+
+  await page.getByLabel('Escolher dia').fill(isoDay(7));
+  await expect(agenda.getByText('Academia')).toBeVisible();
+  await expect(agenda.getByText('Reunião de equipe')).toBeHidden();
+
+  // A aba escolhida continua após recarregar.
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Agenda' })).toHaveAttribute('aria-selected', 'true');
+  await expect(agenda.getByText('Reunião de equipe')).toBeVisible();
+
+  // Agenda oculta no Calendário some também do painel.
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await page.getByRole('checkbox', { name: 'Trabalho' }).uncheck();
+  await page.getByRole('button', { name: 'Notas' }).click();
+  await expect(agenda.getByText('Feriado')).toBeVisible();
+  await expect(agenda.getByText('Reunião de equipe')).toBeHidden();
+  await page.getByRole('button', { name: 'Calendário' }).click();
+  await page.getByRole('checkbox', { name: 'Trabalho' }).check();
+
+  // Google fora do ar: o dia já carregado aparece como desatualizado.
+  await request.post(`${E2E_GOOGLE_URL}/__control`, { data: { mode: 'down' } });
+  await page.getByRole('button', { name: 'Notas' }).click();
+  await expect(page.getByRole('status')).toContainText('Desatualizado');
+  await expect(agenda.getByText('Reunião de equipe')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Backlinks' }).click();
+  await expect(page.getByText(/Backlinks \(\d+\)/)).toBeVisible();
+});
+
+test('aba Agenda sem conta conectada leva ao Calendário', async ({ page }) => {
+  await openConnectedCalendar(page);
+  await page.getByRole('button', { name: 'Desconectar' }).click();
+  await page.getByRole('button', { name: 'Notas' }).click();
+  await page.getByRole('tab', { name: 'Agenda' }).click();
+  await expect(page.getByText('Conecte o Google Agenda para ver os eventos do dia.')).toBeVisible();
+  await page.getByRole('button', { name: 'Abrir Calendário' }).click();
+  await expect(page.getByRole('button', { name: 'Conectar Google Agenda' })).toBeVisible();
+});
