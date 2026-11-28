@@ -57,6 +57,8 @@ export function ContextPanel({
         <button
           type="button"
           role="tab"
+          id="context-tab-agenda"
+          aria-controls="context-panel-agenda"
           aria-selected={tab === 'agenda'}
           className={tabClass(tab === 'agenda')}
           onClick={() => select('agenda')}
@@ -66,6 +68,8 @@ export function ContextPanel({
         <button
           type="button"
           role="tab"
+          id="context-tab-backlinks"
+          aria-controls="context-panel-backlinks"
           aria-selected={tab === 'backlinks'}
           className={tabClass(tab === 'backlinks')}
           onClick={() => select('backlinks')}
@@ -75,11 +79,21 @@ export function ContextPanel({
       </div>
 
       {tab === 'agenda' ? (
-        <div role="tabpanel" aria-label="Agenda" className="flex min-h-0 flex-1 flex-col">
+        <div
+          role="tabpanel"
+          id="context-panel-agenda"
+          aria-labelledby="context-tab-agenda"
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <DayAgenda hiddenCalendars={hiddenCalendars} onOpenCalendar={onOpenCalendar} />
         </div>
       ) : (
-        <div role="tabpanel" aria-label="Backlinks" className="flex min-h-0 flex-1 flex-col">
+        <div
+          role="tabpanel"
+          id="context-panel-backlinks"
+          aria-labelledby="context-tab-backlinks"
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <LocalGraphWidget
             activePath={activePath}
             revision={graphRevision}

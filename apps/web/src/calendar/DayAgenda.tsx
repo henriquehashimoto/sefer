@@ -5,7 +5,7 @@ import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useEditableCalendar, useGoogleConnection } from './hooks.tsx';
+import { type GoogleErrorHandler, useEditableCalendar, useGoogleConnection } from './hooks.tsx';
 import { calendarButton, ErrorNotice, ReconnectNotice, StaleNotice } from './notices.tsx';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -57,7 +57,7 @@ function DayGrid({
   onGoogleError,
 }: {
   hiddenCalendars: string[];
-  onGoogleError: ReturnType<typeof useGoogleConnection>['handleGoogleError'];
+  onGoogleError: GoogleErrorHandler;
 }) {
   const calendarRef = useRef<FullCalendar>(null);
   const [day, setDay] = useState(() => new Date());
@@ -96,7 +96,7 @@ function DayGrid({
           <ChevronRight size={16} />
         </button>
         {/* O rótulo mostra a data em pt-BR; o input transparente por cima abre o seletor nativo. */}
-        <label className="relative ml-1 min-w-0 flex-1 cursor-pointer truncate rounded-md px-1 text-sm font-semibold text-fg first-letter:uppercase hover:bg-hover">
+        <label className="relative ml-1 min-w-0 flex-1 cursor-pointer truncate rounded-md px-1 text-sm font-semibold text-fg hover:bg-hover">
           {dayLabel.format(day)}
           <input
             type="date"
@@ -110,8 +110,12 @@ function DayGrid({
           />
         </label>
       </div>
-      <div className="sefer-calendar sefer-day-agenda min-h-0 flex-1 overflow-hidden p-2">
-        {stale && <StaleNotice />}
+      {stale && (
+        <div className="px-2 pt-2">
+          <StaleNotice />
+        </div>
+      )}
+      <div className="sefer-calendar min-h-0 flex-1 overflow-hidden p-2">
         <FullCalendar
           ref={calendarRef}
           plugins={[timeGridPlugin, interactionPlugin]}

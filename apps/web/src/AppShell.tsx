@@ -109,6 +109,8 @@ function resolveTargetToPath(target: string, notes: NoteSummary[]): string | nul
 }
 
 const iconButton = 'rounded-md p-2 text-muted hover:bg-hover hover:text-fg';
+// Referência estável: um [] novo a cada render recalcularia os eventos do calendário.
+const NO_HIDDEN_CALENDARS: string[] = [];
 
 // Retorno do OAuth do Google: o servidor redireciona para /?view=calendar[&google_error=...].
 function readOAuthReturn() {
@@ -922,7 +924,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         ) : (
           <CalendarView
             connectError={oauthReturn?.error}
-            hiddenCalendars={settings.hiddenCalendars ?? []}
+            hiddenCalendars={settings.hiddenCalendars ?? NO_HIDDEN_CALENDARS}
             onHiddenCalendarsChange={handleChangeHiddenCalendars}
           />
         )}
@@ -935,7 +937,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             activePath={activePath}
             graphRevision={graphRevision}
             backlinks={backlinks}
-            hiddenCalendars={settings.hiddenCalendars ?? []}
+            hiddenCalendars={settings.hiddenCalendars ?? NO_HIDDEN_CALENDARS}
             onSelect={(p) => void openNote(p)}
             onCreateNote={(name) => void handleCreateNote(name)}
             onOpenCalendar={() => setMainView('calendar')}

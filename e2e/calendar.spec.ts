@@ -370,8 +370,17 @@ test('cria, edita e move eventos pela aba Agenda; mudanças aparecem no Calendá
   await expectStart('Reunião (painel)', '10:00');
   await request.post(`${E2E_GOOGLE_URL}/__control`, { data: { mode: 'ok' } });
 
+  // Excluir pelo modal do painel.
+  page.once('dialog', (d) => void d.accept());
+  await event('Foco').click();
+  await page
+    .getByRole('dialog', { name: 'Editar evento' })
+    .getByRole('button', { name: 'Excluir' })
+    .click();
+  await expect(event('Foco')).toBeHidden();
+
   await page.getByRole('button', { name: 'Calendário' }).click();
   const calendar = page.getByTestId('calendar');
   await expect(calendar.getByText('Reunião (painel)')).toBeVisible();
-  await expect(calendar.getByText('Foco')).toBeVisible();
+  await expect(calendar.getByText('Foco')).toBeHidden();
 });
