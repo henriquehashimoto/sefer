@@ -42,6 +42,7 @@ test('lista os eventos de todas as agendas na janela pedida', async () => {
     start: meeting?.start.dateTime,
     end: meeting?.end.dateTime,
     recurring: false,
+    notePath: null,
   });
   const holiday = google.state.events.get(FAKE_EMAIL)?.find((e) => e.id === 'feriado');
   expect(events.find((e) => e.title === 'Feriado')).toMatchObject({

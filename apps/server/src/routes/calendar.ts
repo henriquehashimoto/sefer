@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { createCalendarService } from '../calendar/service.ts';
+import { buildEventNotePath, renderEventNote } from '../calendar/event-note.ts';
+import { type CalendarEvent, createCalendarService } from '../calendar/service.ts';
 import {
   type GoogleClient,
   GoogleNotConfiguredError,
@@ -9,12 +11,23 @@ import {
   GoogleRequestError,
   GoogleUnavailableError,
 } from '../google/service.ts';
+import type { Indexer } from '../index/indexer.ts';
+import { NotFoundError, readNote, resolveVaultPath, writeNote } from '../vault/service.ts';
 
 const WindowQuery = z
   .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
   .refine((w) => Date.parse(w.to) > Date.parse(w.from));
 
 const DateTime = z.iso.datetime({ offset: true });
+
+function hasValidEventRange(allDay: boolean, start: string, end: string): boolean {
+  return allDay
+    ? z.iso.date().safeParse(start).success && z.iso.date().safeParse(end).success && end > start
+    : DateTime.safeParse(start).success &&
+        DateTime.safeParse(end).success &&
+        Date.parse(end) > Date.parse(start);
+}
+
 const EventBody = z
   .object({
     calendarId: z.string().min(1).max(300),
@@ -24,15 +37,27 @@ const EventBody = z
     start: z.string(),
     end: z.string(),
   })
-  .refine((e) =>
-    e.allDay
-      ? z.iso.date().safeParse(e.start).success &&
-        z.iso.date().safeParse(e.end).success &&
-        e.end > e.start
-      : DateTime.safeParse(e.start).success &&
-        DateTime.safeParse(e.end).success &&
-        Date.parse(e.end) > Date.parse(e.start),
-  );
+  .refine((e) => hasValidEventRange(e.allDay, e.start, e.end));
+
+const EventNoteMetadata = z
+  .object({
+    title: z.string().max(1024),
+    description: z.string().max(8192).default(''),
+    allDay: z.boolean(),
+    start: z.string(),
+    end: z.string(),
+  })
+  .refine((e) => hasValidEventRange(e.allDay, e.start, e.end));
+
+const EventNoteBody = z.object({
+  calendarId: z.string().trim().min(1).max(300),
+  timeZone: z.string().trim().min(1).max(100).optional(),
+  title: z.unknown().optional(),
+  description: z.unknown().optional(),
+  allDay: z.unknown().optional(),
+  start: z.unknown().optional(),
+  end: z.unknown().optional(),
+});
 
 function handleGoogleError(c: Context, err: unknown) {
   if (err instanceof GoogleNotConfiguredError)
@@ -46,7 +71,12 @@ function handleGoogleError(c: Context, err: unknown) {
   throw err;
 }
 
-export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
+export function registerCalendarRoutes(
+  app: Hono,
+  google: GoogleClient,
+  vaultDir: string,
+  indexer: Indexer,
+) {
   const calendar = createCalendarService(google);
 
   app.get('/api/google/status', (c) => c.json(google.status()));
@@ -93,7 +123,10 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
     const body = EventBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'invalid_request' }, 400);
     try {
-      return c.json({ event: await calendar.createEvent(body.data) });
+      const event = await calendar.createEvent(body.data);
+      return c.json({
+        event: { ...event, notePath: indexer.findNoteByEvent(event.id, event.calendarId) },
+      });
     } catch (err) {
       return handleGoogleError(c, err);
     }
@@ -103,7 +136,10 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
     const body = EventBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'invalid_request' }, 400);
     try {
-      return c.json({ event: await calendar.updateEvent(c.req.param('id'), body.data) });
+      const event = await calendar.updateEvent(c.req.param('id'), body.data);
+      return c.json({
+        event: { ...event, notePath: indexer.findNoteByEvent(event.id, event.calendarId) },
+      });
     } catch (err) {
       return handleGoogleError(c, err);
     }
@@ -124,9 +160,80 @@ export function registerCalendarRoutes(app: Hono, google: GoogleClient) {
     const window = WindowQuery.safeParse(c.req.query());
     if (!window.success) return c.json({ error: 'invalid_request' }, 400);
     try {
-      return c.json(await calendar.listEvents(window.data.from, window.data.to));
+      const result = await calendar.listEvents(window.data.from, window.data.to);
+      const noteMap = indexer.getEventNoteMap();
+      return c.json({
+        events: result.events.map((event) => ({
+          ...event,
+          notePath: noteMap.get(event.id) ?? null,
+        })),
+        stale: result.stale,
+      });
     } catch (err) {
       return handleGoogleError(c, err);
     }
+  });
+
+  app.post('/api/calendar/events/:id/note', async (c) => {
+    const eventId = c.req.param('id').trim();
+    const parsed = EventNoteBody.safeParse(await c.req.json().catch(() => null));
+    if (!eventId || !parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    const { calendarId, timeZone, title, description, allDay, start, end } = parsed.data;
+
+    const existingPath = indexer.findNoteByEvent(eventId, calendarId);
+    if (existingPath) {
+      try {
+        const note = readNote(vaultDir, existingPath);
+        return c.json({ path: note.path, created: false, note });
+      } catch (err) {
+        if (!(err instanceof NotFoundError)) throw err;
+        indexer.removeFile(existingPath);
+      }
+    }
+
+    const hasInlineMetadata =
+      title !== undefined ||
+      description !== undefined ||
+      allDay !== undefined ||
+      start !== undefined ||
+      end !== undefined;
+
+    let event: CalendarEvent;
+    if (hasInlineMetadata) {
+      const meta = EventNoteMetadata.safeParse({ title, description, allDay, start, end });
+      if (!meta.success) return c.json({ error: 'invalid_request' }, 400);
+      event = {
+        id: eventId,
+        calendarId,
+        title: meta.data.title.trim() || '(sem título)',
+        description: meta.data.description,
+        allDay: meta.data.allDay,
+        start: meta.data.start,
+        end: meta.data.end,
+        recurring: false,
+      };
+    } else {
+      try {
+        event = await calendar.getEvent(calendarId, eventId);
+      } catch (err) {
+        return handleGoogleError(c, err);
+      }
+    }
+
+    const targetPath = buildEventNotePath(event, timeZone, (relPath) =>
+      existsSync(resolveVaultPath(vaultDir, relPath)),
+    );
+    const content = renderEventNote(event, timeZone);
+    const saved = writeNote(vaultDir, targetPath, content, null);
+    indexer.indexFile(saved.path);
+
+    return c.json(
+      {
+        path: saved.path,
+        created: true,
+        note: { path: saved.path, content, hash: saved.hash, mtimeMs: saved.mtimeMs },
+      },
+      201,
+    );
   });
 }

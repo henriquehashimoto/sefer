@@ -86,7 +86,12 @@ export function createApp({ db, config, indexer, now = Date.now, fetch }: AppDep
   app.get('/api/me', (c) => c.json({ ok: true }));
   registerNoteRoutes(app, config.VAULT_DIR, noteIndexer);
   registerSettingsRoutes(app, config.VAULT_DIR);
-  registerCalendarRoutes(app, createGoogleClient({ db, config, fetch, now }));
+  registerCalendarRoutes(
+    app,
+    createGoogleClient({ db, config, fetch, now }),
+    config.VAULT_DIR,
+    noteIndexer,
+  );
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   if (config.WEB_DIST) {
