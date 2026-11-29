@@ -243,6 +243,20 @@ export function GraphCanvas({
     };
   }, [data, focusedNodeId, compact, themeTick]);
 
+  // O Sigma só reage ao resize da janela: o container também muda quando o painel é redimensionado
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const sigma = sigmaRef.current;
+      if (!sigma) return;
+      sigma.resize();
+      sigma.refresh({ skipIndexation: true });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
   // Recolore os nós ao editar grupos sem destruir o layout nem a câmera
   // biome-ignore lint/correctness/useExhaustiveDependencies: getNodeColor é lido via ref no nodeReducer
   useEffect(() => {

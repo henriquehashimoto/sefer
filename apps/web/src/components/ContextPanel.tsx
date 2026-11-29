@@ -1,5 +1,13 @@
 import { CalendarDays, Link2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Backlink, NoteSummary } from '../api.ts';
 import { DayAgenda } from '../calendar/DayAgenda.tsx';
 import type { OpenEventNoteHandler } from '../calendar/hooks.tsx';
@@ -8,6 +16,11 @@ import { LocalGraphWidget } from '../graph/LocalGraphWidget.tsx';
 
 type ContextTab = 'agenda' | 'backlinks';
 const TAB_KEY = 'sefer.contextTab';
+const WIDTH_KEY = 'sefer.contextPanelWidth';
+const MIN_WIDTH = 240;
+const MAX_WIDTH = 560;
+const DEFAULT_WIDTH = 256;
+const KEY_STEP = 16;
 const DAILY_PATH_RE = /^Daily\/(\d{4}-\d{2}-\d{2})\.md$/;
 
 function readTab(): ContextTab {
@@ -15,6 +28,17 @@ function readTab(): ContextTab {
     return localStorage.getItem(TAB_KEY) === 'agenda' ? 'agenda' : 'backlinks';
   } catch {
     return 'backlinks';
+  }
+}
+
+const clampWidth = (w: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(w)));
+
+function readWidth(): number {
+  try {
+    const stored = Number(localStorage.getItem(WIDTH_KEY));
+    return stored > 0 ? clampWidth(stored) : DEFAULT_WIDTH;
+  } catch {
+    return DEFAULT_WIDTH;
   }
 }
 
@@ -50,6 +74,57 @@ export function ContextPanel({
 }) {
   const [tab, setTab] = useState(readTab);
   const [agendaSync, setAgendaSync] = useState<{ date: string; seq: number } | null>(null);
+
+  const [width, setWidth] = useState(readWidth);
+  const [dragging, setDragging] = useState(false);
+  const dragStart = useRef({ x: 0, width: 0 });
+
+  const resize = useCallback((next: number) => {
+    const clamped = clampWidth(next);
+    setWidth(clamped);
+    try {
+      localStorage.setItem(WIDTH_KEY, String(clamped));
+    } catch {
+      // Sem storage (aba privada): a largura vale só nesta sessão.
+    }
+  }, []);
+
+  // Se o painel sair da tela no meio do arrasto, devolve a seleção de texto
+  useEffect(
+    () => () => {
+      document.body.style.userSelect = '';
+    },
+    [],
+  );
+
+  function endDrag() {
+    document.body.style.userSelect = '';
+    setDragging(false);
+  }
+
+  function handleEdgeDown(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    // A captura mantém o arrasto vivo sobre o editor e o grafo, mesmo com o mouse rápido
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStart.current = { x: e.clientX, width };
+    // Síncrono: um efeito só rodaria depois do render, tarde para barrar a seleção no editor
+    document.body.style.userSelect = 'none';
+    setDragging(true);
+  }
+
+  function handleEdgeMove(e: PointerEvent<HTMLDivElement>) {
+    if (!dragging) return;
+    // A borda fica à esquerda: arrastar para a esquerda alarga o painel
+    resize(dragStart.current.width + dragStart.current.x - e.clientX);
+  }
+
+  function handleEdgeKey(e: KeyboardEvent<HTMLDivElement>) {
+    // Mover a borda para a esquerda alarga o painel
+    if (e.key === 'ArrowLeft') resize(width + KEY_STEP);
+    else if (e.key === 'ArrowRight') resize(width - KEY_STEP);
+    else return;
+    e.preventDefault();
+  }
 
   const select = useCallback((next: ContextTab) => {
     setTab(next);
@@ -88,8 +163,30 @@ export function ContextPanel({
   return (
     <aside
       aria-label="Painel de contexto"
-      className="flex h-full w-64 shrink-0 flex-col border-l border-line bg-bg-alt"
+      style={{ width }}
+      className="relative flex h-full shrink-0 flex-col border-l border-line bg-bg-alt"
     >
+      {/* biome-ignore lint/a11y/useSemanticElements: <hr> não aceita foco nem eventos de ponteiro; o separador é focável de propósito */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Redimensionar painel direito"
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={MAX_WIDTH}
+        aria-valuenow={width}
+        tabIndex={0}
+        title="Arraste para redimensionar. Duplo clique restaura a largura padrão."
+        onPointerDown={handleEdgeDown}
+        onPointerMove={handleEdgeMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        onDoubleClick={() => resize(DEFAULT_WIDTH)}
+        onKeyDown={handleEdgeKey}
+        className={`absolute inset-y-0 -left-[3px] z-20 w-[6px] cursor-col-resize touch-none transition-colors hover:bg-accent/40 focus-visible:bg-accent/60 focus-visible:outline-none ${
+          dragging ? 'bg-accent/60' : ''
+        }`}
+      />
       <div role="tablist" aria-label="Seções do painel" className="flex border-b border-line">
         <button
           type="button"
