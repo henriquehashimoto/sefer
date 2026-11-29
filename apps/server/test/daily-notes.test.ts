@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { dayWindowInTimeZone, parseIsoDate } from '../src/calendar/daily.ts';
 import { DEFAULT_DAILY_TEMPLATE } from '../src/settings/service.ts';
 import { FAKE_EMAIL, WORK_CALENDAR } from './fake-google.ts';
 import { googleClient } from './google-helpers.ts';
@@ -99,13 +100,13 @@ test('POST /api/daily/:date injeta eventos do dia no fuso certo, respeita hidden
   expect(note.content).not.toContain('Evento de amanhã');
 
   // Ordem: dia inteiro (alfabética) antes de eventos com horário (cronológica).
-  const idxFeriado = note.content.indexOf('Feriado');
-  const idxSemana = note.content.indexOf('Semana Dev');
-  const idxAcademia = note.content.indexOf('Academia');
-  const idxReuniao = note.content.indexOf('Reunião de equipe');
-  expect(idxFeriado).toBeLessThan(idxSemana);
-  expect(idxSemana).toBeLessThan(idxAcademia);
-  expect(idxAcademia).toBeLessThan(idxReuniao);
+  const idxHoliday = note.content.indexOf('Feriado');
+  const idxDevWeek = note.content.indexOf('Semana Dev');
+  const idxGym = note.content.indexOf('Academia');
+  const idxMeeting = note.content.indexOf('Reunião de equipe');
+  expect(idxHoliday).toBeLessThan(idxDevWeek);
+  expect(idxDevWeek).toBeLessThan(idxGym);
+  expect(idxGym).toBeLessThan(idxMeeting);
 
   // Ocultar agenda Trabalho exclui eventos dela ao criar outro dia.
   await json('/api/settings', {
@@ -200,9 +201,20 @@ test('POST /api/daily/:date degrada graciosamente sem Google, com Google fora do
     '- **Dia inteiro** — Conferência',
   );
 
-  // Token revogado: não bloqueia criação da daily note, sinaliza eventsUnavailable: true.
+  // Token revogado COM janela em cache: aproveita o cache sem marcar indisponível.
   google.state.mode = 'revoked';
   clock.advance(2 * 60 * 60_000);
+  const dRevokedCached = await json(
+    '/api/daily/2026-12-02',
+    postDaily({ timeZone: 'America/Sao_Paulo' }),
+  );
+  expect(dRevokedCached.status).toBe(201);
+  expect(dRevokedCached.body.eventsUnavailable).toBe(false);
+  expect((dRevokedCached.body.note as { content: string }).content).toContain(
+    '- **Dia inteiro** — Conferência',
+  );
+
+  // Token revogado SEM cache para o dia: não bloqueia criação, sinaliza eventsUnavailable: true.
   const dRevoked = await json('/api/daily/2026-12-10', postDaily());
   expect(dRevoked.status).toBe(201);
   expect(dRevoked.body.eventsUnavailable).toBe(true);
@@ -216,4 +228,15 @@ test('POST /api/daily/:date degrada graciosamente sem Google, com Google fora do
   ]);
   expect([r1.status, r2.status].sort()).toEqual([200, 201]);
   expect([r1.body.created, r2.body.created].sort()).toEqual([false, true]);
+});
+
+test('dayWindowInTimeZone não recua para a véspera em início de horário de verão à meia-noite', () => {
+  // Em 2018-11-04 em America/Sao_Paulo, 00:00 saltou para 01:00 (UTC-3 -> UTC-2).
+  // O primeiro instante do dia 4 foi 2018-11-04T03:00:00Z (e não 02:00:00Z, que ainda era dia 3 às 23:00).
+  const parsed = parseIsoDate('2018-11-04');
+  expect(parsed).not.toBeNull();
+  if (!parsed) return;
+  const win = dayWindowInTimeZone(parsed, 'America/Sao_Paulo');
+  expect(win.from).toBe('2018-11-04T03:00:00.000Z');
+  expect(win.to).toBe('2018-11-05T02:00:00.000Z');
 });

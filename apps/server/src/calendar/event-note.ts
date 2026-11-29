@@ -34,14 +34,19 @@ function formatParts(iso: string, timeZone: string, options: Intl.DateTimeFormat
   return (type: string) => parts.find((p) => p.type === type)?.value ?? '';
 }
 
-function extractEventDate(event: CalendarEvent, timeZone: string): string {
-  if (event.allDay) return event.start.slice(0, 10);
-  const get = formatParts(event.start, timeZone, {
+export function formatDateInTimeZone(dateOrIso: Date | string, timeZone: string): string {
+  const iso = typeof dateOrIso === 'string' ? dateOrIso : dateOrIso.toISOString();
+  const get = formatParts(iso, timeZone, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   });
   return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function extractEventDate(event: CalendarEvent, timeZone: string): string {
+  if (event.allDay) return event.start.slice(0, 10);
+  return formatDateInTimeZone(event.start, timeZone);
 }
 
 export function formatTimeInTimeZone(iso: string, timeZone: string): string {
@@ -51,6 +56,16 @@ export function formatTimeInTimeZone(iso: string, timeZone: string): string {
     hourCycle: 'h23',
   });
   return `${get('hour')}:${get('minute')}`;
+}
+
+export function normalizeEventTitle(title: string): string {
+  return title.replace(/[\r\n]+/g, ' ').trim() || '(sem título)';
+}
+
+export function formatEventTimeLabel(event: CalendarEvent, timeZone: string): string {
+  return event.allDay
+    ? 'Dia inteiro'
+    : `${formatTimeInTimeZone(event.start, timeZone)}–${formatTimeInTimeZone(event.end, timeZone)}`;
 }
 
 function sanitizeEventTitle(title: string): string {
@@ -96,10 +111,8 @@ export function buildEventNotePath(
 export function renderEventNote(event: CalendarEvent, timeZone?: string): string {
   const tz = resolveTimeZone(timeZone);
   const date = extractEventDate(event, tz);
-  const heading = event.title.replace(/[\r\n]+/g, ' ').trim() || '(sem título)';
-  const timeLabel = event.allDay
-    ? 'Dia inteiro'
-    : `${formatTimeInTimeZone(event.start, tz)}–${formatTimeInTimeZone(event.end, tz)}`;
+  const heading = normalizeEventTitle(event.title);
+  const timeLabel = formatEventTimeLabel(event, tz);
   const description = event.description.replace(/\r\n/g, '\n').trim();
 
   const lines = [

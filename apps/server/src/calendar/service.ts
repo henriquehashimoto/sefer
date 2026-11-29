@@ -79,10 +79,16 @@ const toGoogleEvent = (e: CalendarEventInput, clearOther = false) => ({
 
 export type CalendarService = ReturnType<typeof createCalendarService>;
 
+type CachedWindow = {
+  fromMs: number;
+  toMs: number;
+  events: CalendarEvent[];
+};
+
 export function createCalendarService(google: GoogleClient) {
   // Últimas respostas do Google, servidas como "desatualizadas" quando ele não responde.
   let cachedCalendars: Calendar[] | null = null;
-  const cachedEvents = new Map<string, CalendarEvent[]>();
+  const cachedEvents = new Map<string, CachedWindow>();
 
   const clearCache = () => {
     cachedCalendars = null;
@@ -98,24 +104,22 @@ export function createCalendarService(google: GoogleClient) {
   const findCachedEvent = (calendarId: string, eventId: string): CalendarEvent | null => {
     const windows = [...cachedEvents.values()];
     for (let i = windows.length - 1; i >= 0; i--) {
-      const found = windows[i]?.find((e) => e.calendarId === calendarId && e.id === eventId);
+      const found = windows[i]?.events.find((e) => e.calendarId === calendarId && e.id === eventId);
       if (found) return found;
     }
     return null;
   };
 
-  const findCachedWindow = (from: string, to: string): CalendarEvent[] | null => {
+  const getCachedEvents = (from: string, to: string): CalendarEvent[] | null => {
     const exact = cachedEvents.get(`${from}|${to}`);
-    if (exact) return exact;
+    if (exact) return exact.events;
     const reqFrom = Date.parse(from);
     const reqTo = Date.parse(to);
-    const entries = [...cachedEvents.entries()];
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i];
-      if (!entry) continue;
-      const [winFrom, winTo] = entry[0].split('|');
-      if (winFrom && winTo && Date.parse(winFrom) <= reqFrom && Date.parse(winTo) >= reqTo) {
-        return entry[1];
+    const windows = [...cachedEvents.values()];
+    for (let i = windows.length - 1; i >= 0; i--) {
+      const win = windows[i];
+      if (win && win.fromMs <= reqFrom && win.toMs >= reqTo) {
+        return win.events;
       }
     }
     return null;
@@ -123,6 +127,7 @@ export function createCalendarService(google: GoogleClient) {
 
   return {
     clearCache,
+    getCachedEvents,
 
     async listCalendars(): Promise<{ calendars: Calendar[]; stale: boolean }> {
       try {
@@ -159,16 +164,16 @@ export function createCalendarService(google: GoogleClient) {
         );
         const events = perCalendar.flat();
         cachedEvents.delete(key);
-        cachedEvents.set(key, events);
+        cachedEvents.set(key, { fromMs: Date.parse(from), toMs: Date.parse(to), events });
         if (cachedEvents.size > CACHED_WINDOWS) {
           const oldest = cachedEvents.keys().next().value;
           if (oldest !== undefined) cachedEvents.delete(oldest);
         }
         return { events, stale: false };
       } catch (err) {
-        const cached = findCachedWindow(from, to);
+        const cached = cachedEvents.get(key);
         if (err instanceof GoogleUnavailableError && cached) {
-          return { events: cached, stale: true };
+          return { events: cached.events, stale: true };
         }
         throw err;
       }

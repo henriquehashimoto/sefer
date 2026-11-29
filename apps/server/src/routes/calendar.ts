@@ -12,6 +12,8 @@ import {
   GoogleUnavailableError,
 } from '../google/service.ts';
 import type { Indexer } from '../index/indexer.ts';
+import { PayloadTooLargeError } from '../settings/service.ts';
+import { InvalidPathError } from '../vault/paths.ts';
 
 const WindowQuery = z
   .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
@@ -240,13 +242,23 @@ export function registerCalendarRoutes(
       parsedBody = parsed.data;
     }
 
-    const result = await openOrCreateDailyNote({
-      vaultDir,
-      indexer,
-      calendar,
-      date,
-      timeZone: parsedBody.timeZone,
-    });
-    return c.json(result, result.created ? 201 : 200);
+    try {
+      const result = await openOrCreateDailyNote({
+        vaultDir,
+        indexer,
+        calendar,
+        date,
+        timeZone: parsedBody.timeZone,
+      });
+      return c.json(result, result.created ? 201 : 200);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return c.json({ error: 'payload_too_large', message: err.message }, 413);
+      }
+      if (err instanceof InvalidPathError) {
+        return c.json({ error: 'invalid_path', message: err.message }, 400);
+      }
+      throw err;
+    }
   });
 }

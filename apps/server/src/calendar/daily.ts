@@ -15,7 +15,12 @@ import {
   readNote,
   writeNote,
 } from '../vault/service.ts';
-import { formatTimeInTimeZone, resolveTimeZone } from './event-note.ts';
+import {
+  formatDateInTimeZone,
+  formatEventTimeLabel,
+  normalizeEventTitle,
+  resolveTimeZone,
+} from './event-note.ts';
 import type { CalendarEvent, CalendarService } from './service.ts';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -30,6 +35,13 @@ export type ParsedIsoDate = {
   month: number;
   day: number;
   iso: string;
+};
+
+type DayWindow = {
+  startMs: number;
+  endExclusiveMs: number;
+  from: string;
+  to: string;
 };
 
 export function parseIsoDate(raw: string): ParsedIsoDate | null {
@@ -77,22 +89,27 @@ function wallClockMidnightUtcMs(
   year: number,
   month: number,
   day: number,
+  targetIso: string,
   timeZone: string,
 ): number {
   const guessMs = Date.UTC(year, month - 1, day, 0, 0, 0);
   const candidateMs = guessMs - timeZoneOffsetMs(guessMs, timeZone);
-  return guessMs - timeZoneOffsetMs(candidateMs, timeZone);
+  const refinedMs = guessMs - timeZoneOffsetMs(candidateMs, timeZone);
+  // Em dias de início de horário de verão à meia-noite (00:00 -> 01:00), refinedMs recua para a
+  // véspera; nesse caso candidateMs já é o primeiro instante válido do dia alvo.
+  return formatDateInTimeZone(new Date(refinedMs), timeZone) === targetIso
+    ? refinedMs
+    : candidateMs;
 }
 
-function dayWindowInTimeZone(date: ParsedIsoDate, timeZone: string) {
-  const startMs = wallClockMidnightUtcMs(date.year, date.month, date.day, timeZone);
+export function dayWindowInTimeZone(date: ParsedIsoDate, timeZone: string): DayWindow {
+  const startMs = wallClockMidnightUtcMs(date.year, date.month, date.day, date.iso, timeZone);
   const next = new Date(Date.UTC(date.year, date.month - 1, date.day + 1));
-  const endExclusiveMs = wallClockMidnightUtcMs(
-    next.getUTCFullYear(),
-    next.getUTCMonth() + 1,
-    next.getUTCDate(),
-    timeZone,
-  );
+  const nextY = next.getUTCFullYear();
+  const nextM = next.getUTCMonth() + 1;
+  const nextD = next.getUTCDate();
+  const nextIso = `${String(nextY).padStart(4, '0')}-${String(nextM).padStart(2, '0')}-${String(nextD).padStart(2, '0')}`;
+  const endExclusiveMs = wallClockMidnightUtcMs(nextY, nextM, nextD, nextIso, timeZone);
   return {
     startMs,
     endExclusiveMs,
@@ -103,22 +120,21 @@ function dayWindowInTimeZone(date: ParsedIsoDate, timeZone: string) {
 
 function filterEventsForDay(
   events: CalendarEvent[],
-  dateIso: string,
-  startMs: number,
-  endExclusiveMs: number,
+  date: ParsedIsoDate,
+  window: DayWindow,
   hiddenCalendars: readonly string[],
 ): CalendarEvent[] {
   const hidden = new Set(hiddenCalendars);
   return events.filter((event) => {
     if (hidden.has(event.calendarId)) return false;
     if (event.allDay) {
-      return event.start <= dateIso && dateIso < event.end;
+      return event.start <= date.iso && date.iso < event.end;
     }
     const evStart = Date.parse(event.start);
     const evEnd = Date.parse(event.end);
     if (!Number.isFinite(evStart) || !Number.isFinite(evEnd)) return false;
-    if (evStart === evEnd) return evStart >= startMs && evStart < endExclusiveMs;
-    return evEnd > startMs && evStart < endExclusiveMs;
+    if (evStart === evEnd) return evStart >= window.startMs && evStart < window.endExclusiveMs;
+    return evEnd > window.startMs && evStart < window.endExclusiveMs;
   });
 }
 
@@ -136,22 +152,14 @@ function formatDailyEvents(
       (a, b) => Date.parse(a.start) - Date.parse(b.start) || COLLATOR.compare(a.title, b.title),
     );
 
-  const formatTitle = (event: CalendarEvent) => {
-    const cleanTitle = event.title.replace(/[\r\n]+/g, ' ').trim() || '(sem título)';
+  const formatLine = (event: CalendarEvent) => {
+    const cleanTitle = normalizeEventTitle(event.title);
     const notePath = eventNoteMap.get(event.id);
-    return notePath ? `[[${stripMd(notePath)}|${cleanTitle}]]` : cleanTitle;
+    const label = notePath ? `[[${stripMd(notePath)}|${cleanTitle}]]` : cleanTitle;
+    return `- **${formatEventTimeLabel(event, timeZone)}** — ${label}`;
   };
 
-  const lines: string[] = [];
-  for (const event of allDay) {
-    lines.push(`- **Dia inteiro** — ${formatTitle(event)}`);
-  }
-  for (const event of timed) {
-    const startTime = formatTimeInTimeZone(event.start, timeZone);
-    const endTime = formatTimeInTimeZone(event.end, timeZone);
-    lines.push(`- **${startTime}–${endTime}** — ${formatTitle(event)}`);
-  }
-  return lines.join('\n');
+  return [...allDay, ...timed].map(formatLine).join('\n');
 }
 
 function renderDailyNote(template: string, date: ParsedIsoDate, eventsMarkdown: string): string {
@@ -177,11 +185,10 @@ export type DailyNoteResult = {
 
 async function loadEventsForDaily(
   calendar: CalendarService,
-  from: string,
-  to: string,
+  window: DayWindow,
 ): Promise<{ events: CalendarEvent[]; eventsUnavailable: boolean }> {
   try {
-    const res = await calendar.listEvents(from, to);
+    const res = await calendar.listEvents(window.from, window.to);
     return { events: res.events, eventsUnavailable: false };
   } catch (err) {
     if (err instanceof GoogleNotConfiguredError || err instanceof GoogleNotConnectedError) {
@@ -192,6 +199,8 @@ async function loadEventsForDaily(
       err instanceof GoogleReauthError ||
       err instanceof GoogleRequestError
     ) {
+      const cached = calendar.getCachedEvents(window.from, window.to);
+      if (cached) return { events: cached, eventsUnavailable: false };
       return { events: [], eventsUnavailable: true };
     }
     throw err;
@@ -221,19 +230,9 @@ export async function openOrCreateDailyNote({
 
   const tz = resolveTimeZone(timeZone);
   const window = dayWindowInTimeZone(date, tz);
-  const { events: rawEvents, eventsUnavailable } = await loadEventsForDaily(
-    calendar,
-    window.from,
-    window.to,
-  );
+  const { events: rawEvents, eventsUnavailable } = await loadEventsForDaily(calendar, window);
   const settings = readSettings(vaultDir);
-  const dayEvents = filterEventsForDay(
-    rawEvents,
-    date.iso,
-    window.startMs,
-    window.endExclusiveMs,
-    settings.hiddenCalendars ?? [],
-  );
+  const dayEvents = filterEventsForDay(rawEvents, date, window, settings.hiddenCalendars ?? []);
 
   const eventsMarkdown = formatDailyEvents(dayEvents, indexer.getEventNoteMap(), tz);
   const { content: template } = readDailyTemplate(vaultDir);
