@@ -36,6 +36,7 @@ export type GraphNode = {
   tags: string[];
   exists: boolean;
   degree: number;
+  eventId: string | null;
 };
 
 export type GraphEdge = {
@@ -63,10 +64,24 @@ export type Indexer = {
   listTags(): TagCount[];
   search(query: string, limit?: number): SearchHit[];
   getBacklinks(notePath: string): Backlink[];
+  findNoteByEvent(eventId: string, calendarId?: string): string | null;
+  getEventNoteMap(): Map<string, string>;
   getGraph(options?: GraphOptions): GraphData;
 };
 
 const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+const compareByShortestPath = (a: string, b: string) =>
+  a.length - b.length || COLLATOR.compare(a, b);
+
+function extractFrontmatterString(
+  frontmatter: Record<string, string | string[]>,
+  key: string,
+): string | null {
+  const raw = frontmatter[key];
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed || null;
+}
 
 function buildFtsQuery(raw: string): string | null {
   const tokens = raw.match(/[\p{L}\p{N}_-]+/gu);
@@ -79,20 +94,24 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     const file = readNote(vaultDir, relPath);
     const parsed = parseNote(file.path, file.content);
 
+    const eventId = extractFrontmatterString(parsed.frontmatter, 'event');
+
     db.prepare(
-      `insert into notes (path, title, hash, mtime_ms, frontmatter_json)
-       values (?, ?, ?, ?, ?)
+      `insert into notes (path, title, hash, mtime_ms, frontmatter_json, event_id)
+       values (?, ?, ?, ?, ?, ?)
        on conflict(path) do update set
          title = excluded.title,
          hash = excluded.hash,
          mtime_ms = excluded.mtime_ms,
-         frontmatter_json = excluded.frontmatter_json`,
+         frontmatter_json = excluded.frontmatter_json,
+         event_id = excluded.event_id`,
     ).run(
       file.path,
       parsed.title,
       file.hash,
       Math.trunc(file.mtimeMs),
       JSON.stringify(parsed.frontmatter),
+      eventId,
     );
 
     db.prepare('delete from note_aliases where path = ?').run(file.path);
@@ -142,9 +161,7 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     const byAlias = new Map<string, string>();
 
     // Ordena por caminho mais curto primeiro para desempate determinístico
-    const sortedPaths = noteRows
-      .map((r) => r.path)
-      .sort((a, b) => a.length - b.length || COLLATOR.compare(a, b));
+    const sortedPaths = noteRows.map((r) => r.path).sort(compareByShortestPath);
     for (const p of sortedPaths) {
       byFull.set(stripMd(p).toLowerCase(), p);
       const base = baseNameNoExt(p).toLowerCase();
@@ -353,11 +370,47 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     }));
   }
 
+  function findNoteByEvent(eventId: string, calendarId?: string): string | null {
+    const cleanId = eventId.trim();
+    if (!cleanId) return null;
+    const rows = db
+      .prepare('select path, frontmatter_json from notes where event_id = ?')
+      .all(cleanId) as { path: string; frontmatter_json: string }[];
+    if (rows.length === 0) return null;
+
+    rows.sort((a, b) => compareByShortestPath(a.path, b.path));
+    if (calendarId) {
+      const match = rows.find((row) => {
+        try {
+          const fm = JSON.parse(row.frontmatter_json) as Record<string, string | string[]>;
+          return extractFrontmatterString(fm, 'calendar') === calendarId;
+        } catch {
+          return false;
+        }
+      });
+      if (match) return match.path;
+    }
+    return rows[0]?.path ?? null;
+  }
+
+  function getEventNoteMap(): Map<string, string> {
+    const rows = db
+      .prepare('select path, event_id from notes where event_id is not null')
+      .all() as { path: string; event_id: string }[];
+    rows.sort((a, b) => compareByShortestPath(a.path, b.path));
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      if (!map.has(row.event_id)) map.set(row.event_id, row.path);
+    }
+    return map;
+  }
+
   function getGraph(options: GraphOptions = {}): GraphData {
     const includeUnresolved = options.includeUnresolved ?? true;
-    const noteRows = db.prepare('select path, title from notes').all() as {
+    const noteRows = db.prepare('select path, title, event_id from notes').all() as {
       path: string;
       title: string;
+      event_id: string | null;
     }[];
     const tagRows = db.prepare('select path, tag from note_tags order by rowid asc').all() as {
       path: string;
@@ -394,6 +447,7 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
         tags: tagsByPath.get(row.path) ?? [],
         exists: true,
         degree: 0,
+        eventId: row.event_id ?? null,
       });
     }
 
@@ -417,6 +471,7 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
             tags: [],
             exists: false,
             degree: 0,
+            eventId: null,
           });
         }
       }
@@ -493,6 +548,8 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     listTags,
     search,
     getBacklinks,
+    findNoteByEvent,
+    getEventNoteMap,
     getGraph,
   };
 }

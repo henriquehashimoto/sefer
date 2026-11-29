@@ -59,6 +59,12 @@ const MIGRATIONS = [
      tokens text not null,
      updated_at integer not null
    );`,
+  `alter table notes add column event_id text;
+   create index idx_notes_event_id on notes(event_id);
+   update notes
+      set event_id = trim(json_extract(frontmatter_json, '$.event'))
+    where json_type(frontmatter_json, '$.event') = 'text'
+      and trim(json_extract(frontmatter_json, '$.event')) != '';`,
 ];
 
 export function openDb(file: string): Db {

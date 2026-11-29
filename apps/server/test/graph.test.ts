@@ -69,6 +69,7 @@ test('GET /api/graph retorna notas, pastas, tags, grau e desduplica links bidire
       tags: ['sefer', 'dica'],
       exists: true,
       degree: 1,
+      eventId: null,
     },
     {
       id: 'Projetos/Sefer.md',
@@ -78,6 +79,7 @@ test('GET /api/graph retorna notas, pastas, tags, grau e desduplica links bidire
       tags: ['sefer'],
       exists: true,
       degree: 1,
+      eventId: null,
     },
     {
       id: 'Solta.md',
@@ -87,6 +89,7 @@ test('GET /api/graph retorna notas, pastas, tags, grau e desduplica links bidire
       tags: [],
       exists: true,
       degree: 0,
+      eventId: null,
     },
   ]);
 
@@ -122,6 +125,7 @@ test('GET /api/graph inclui links para notas não criadas ignorando anexos e res
     tags: [],
     exists: false,
     degree: 2,
+    eventId: null,
   });
   expect(withUnresolved.nodes.some((n) => n.label.includes('foto.png'))).toBe(false);
   expect(withUnresolved.nodes.some((n) => n.label.includes('doc.pdf'))).toBe(false);
@@ -182,4 +186,31 @@ test('GET /api/graph?center=&depth= retorna subgrafo local por BFS não-direcion
     edges: unknown[];
   };
   expect(missing).toEqual({ nodes: [], edges: [] });
+});
+
+test('GET /api/graph expõe eventId em notas ligadas a eventos no grafo global e local', async () => {
+  const { req } = await authClient();
+
+  await req('/api/note?path=Daily/2026-11-28.md', {
+    method: 'PUT',
+    body: JSON.stringify({ content: '# 2026-11-28\n', baseHash: null }),
+  });
+  await req('/api/note?path=Eventos/Reuniao.md', {
+    method: 'PUT',
+    body: JSON.stringify({
+      content: '---\nevent: reuniao\n---\n# Reunião\n\n[[Daily/2026-11-28]]',
+      baseHash: null,
+    }),
+  });
+
+  const global = (await (await req('/api/graph')).json()) as {
+    nodes: { id: string; eventId: string | null }[];
+  };
+  expect(global.nodes.find((n) => n.id === 'Eventos/Reuniao.md')?.eventId).toBe('reuniao');
+  expect(global.nodes.find((n) => n.id === 'Daily/2026-11-28.md')?.eventId).toBeNull();
+
+  const local = (await (await req('/api/graph?center=Daily/2026-11-28.md&depth=1')).json()) as {
+    nodes: { id: string; eventId: string | null }[];
+  };
+  expect(local.nodes.find((n) => n.id === 'Eventos/Reuniao.md')?.eventId).toBe('reuniao');
 });

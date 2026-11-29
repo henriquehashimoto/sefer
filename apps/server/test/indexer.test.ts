@@ -95,3 +95,43 @@ test('indexFile e removeFile atualizam incrementalmente e re-resolvem links', ()
   expect(indexer.listNotes().map((n) => n.path)).toEqual(['A.md']);
   expect(indexer.getBacklinks('B.md')).toEqual([]);
 });
+
+test('indexa event: do frontmatter, resolve findNoteByEvent com desempate e expõe getEventNoteMap', () => {
+  const { vault, indexer } = setup();
+  writeNote(
+    vault,
+    'Eventos/2026-11-28 - Reuniao.md',
+    '---\nevent: reuniao\ncalendar: trabalho\n---\n# Reunião\n',
+  );
+  writeNote(
+    vault,
+    'Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md',
+    '---\nevent: reuniao\ncalendar: pessoal\n---\n# Reunião pessoal\n',
+  );
+  writeNote(vault, 'Comum.md', '# Nota comum\n');
+  indexer.reindexAll();
+
+  expect(indexer.findNoteByEvent('reuniao')).toBe('Eventos/2026-11-28 - Reuniao.md');
+  expect(indexer.findNoteByEvent('reuniao', 'pessoal')).toBe(
+    'Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md',
+  );
+  expect(indexer.findNoteByEvent('reuniao', 'desconhecida')).toBe(
+    'Eventos/2026-11-28 - Reuniao.md',
+  );
+  expect(indexer.findNoteByEvent('inexistente')).toBeNull();
+  expect(indexer.getEventNoteMap()).toEqual(
+    new Map([['reuniao', 'Eventos/2026-11-28 - Reuniao.md']]),
+  );
+
+  // Remover o campo event: do frontmatter limpa a associação no índice.
+  writeNote(vault, 'Eventos/2026-11-28 - Reuniao.md', '# Reunião sem vínculo\n');
+  indexer.indexFile('Eventos/2026-11-28 - Reuniao.md');
+  expect(indexer.findNoteByEvent('reuniao')).toBe(
+    'Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md',
+  );
+
+  unlinkSync(path.join(vault, 'Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md'));
+  indexer.removeFile('Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md');
+  expect(indexer.findNoteByEvent('reuniao')).toBeNull();
+  expect(indexer.getEventNoteMap().size).toBe(0);
+});
