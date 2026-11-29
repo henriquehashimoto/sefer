@@ -600,11 +600,38 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     [persistCurrent],
   );
 
+  const handleOpenDailyNote = useCallback(
+    async (date: string) => {
+      if (dirtyRef.current) {
+        await persistCurrent();
+      }
+      try {
+        const result = await openDailyNote(date);
+        if (result.created) {
+          await refreshMetadata(result.note.path);
+        }
+        await openNote(result.note.path);
+        if (result.eventsUnavailable) {
+          showToast('Nota diária criada sem os eventos do Google Agenda.');
+        }
+      } catch {
+        showToast(`Não foi possível abrir a nota diária de ${date}.`);
+      }
+    },
+    [openNote, persistCurrent, refreshMetadata, showToast],
+  );
+
   const handleCreateNote = useCallback(
     async (rawName?: string) => {
       const input = rawName ?? window.prompt('Nome da nova nota (ex.: Ideias ou Projetos/Nova):');
       if (!input?.trim()) return;
-      const notePath = ensureMd(input);
+      const cleaned = input.trim().replace(/^\/+/, '');
+      const dailyMatch = DAILY_LINK_RE.exec(cleaned.replace(/\.md$/i, ''));
+      if (dailyMatch?.[1]) {
+        await handleOpenDailyNote(dailyMatch[1]);
+        return;
+      }
+      const notePath = ensureMd(cleaned);
       const title = (notePath.split('/').pop() ?? notePath).replace(/\.md$/i, '');
       try {
         await saveNote(notePath, `# ${title}\n\n`, null);
@@ -618,7 +645,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         }
       }
     },
-    [openNote, refreshMetadata, showToast],
+    [handleOpenDailyNote, openNote, refreshMetadata, showToast],
   );
 
   async function handleCreateFolder() {
@@ -678,27 +705,6 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     }
   }
 
-  const handleOpenDailyNote = useCallback(
-    async (date: string) => {
-      if (dirtyRef.current) {
-        await persistCurrent();
-      }
-      try {
-        const result = await openDailyNote(date);
-        if (result.created) {
-          await refreshMetadata(result.note.path);
-        }
-        await openNote(result.note.path);
-        if (result.eventsUnavailable) {
-          showToast('Nota diária criada sem os eventos do Google Agenda.');
-        }
-      } catch {
-        showToast(`Não foi possível abrir a nota diária de ${date}.`);
-      }
-    },
-    [openNote, persistCurrent, refreshMetadata, showToast],
-  );
-
   const handleOpenWikiLink = useCallback(
     async (target: string) => {
       const resolved = resolveTargetToPath(target, notes);
@@ -706,14 +712,9 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         await openNote(resolved);
         return;
       }
-      const dailyMatch = DAILY_LINK_RE.exec(target.trim().replace(/\.md$/i, ''));
-      if (dailyMatch?.[1]) {
-        await handleOpenDailyNote(dailyMatch[1]);
-        return;
-      }
       await handleCreateNote(target);
     },
-    [handleCreateNote, handleOpenDailyNote, notes, openNote],
+    [handleCreateNote, notes, openNote],
   );
 
   const handleOpenEventBadge = useCallback(() => {

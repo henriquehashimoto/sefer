@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { Indexer } from '../index/indexer.ts';
 import {
+  ConflictError,
   type NoteFile,
   NotFoundError,
   readNote,
@@ -182,16 +183,28 @@ export async function openOrCreateEventNote({
   const raced = findExistingNote(vaultDir, indexer, eventId, calendarId);
   if (raced) return { path: raced.path, created: false, note: raced };
 
-  const targetPath = buildEventNotePath(event, timeZone, (relPath) =>
-    existsSync(resolveVaultPath(vaultDir, relPath)),
-  );
   const content = renderEventNote(event, timeZone);
-  const saved = writeNote(vaultDir, targetPath, content, null);
-  indexer.indexFile(saved.path);
 
-  return {
-    path: saved.path,
-    created: true,
-    note: { path: saved.path, content, hash: saved.hash, mtimeMs: saved.mtimeMs },
-  };
+  const maxAttempts = 5;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const targetPath = buildEventNotePath(event, timeZone, (relPath) =>
+      existsSync(resolveVaultPath(vaultDir, relPath)),
+    );
+    try {
+      const saved = writeNote(vaultDir, targetPath, content, null);
+      indexer.indexFile(saved.path);
+      return {
+        path: saved.path,
+        created: true,
+        note: { path: saved.path, content, hash: saved.hash, mtimeMs: saved.mtimeMs },
+      };
+    } catch (err) {
+      if (!(err instanceof ConflictError)) throw err;
+      const concurrent = findExistingNote(vaultDir, indexer, eventId, calendarId);
+      if (concurrent) return { path: concurrent.path, created: false, note: concurrent };
+      if (attempt === maxAttempts - 1) throw err;
+    }
+  }
+
+  throw new Error('unable to allocate unique event note path');
 }

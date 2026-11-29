@@ -307,3 +307,28 @@ test('GET, POST e PATCH de eventos enriquecem notePath (inclusive em cache desat
   const staleEvents = stale.body.events as Array<{ id: string; notePath: string | null }>;
   expect(staleEvents.find((e) => e.id === 'reuniao')?.notePath).toBe(expectedPath);
 });
+
+test('chamadas simultâneas para dois eventos com o mesmo título não falham por colisão', async () => {
+  const { json } = await googleClient();
+  const base = {
+    calendarId: WORK_CALENDAR,
+    timeZone: 'America/Sao_Paulo',
+    title: 'Sync Concorrente',
+    allDay: false,
+    start: '2026-11-28T13:00:00Z',
+    end: '2026-11-28T14:00:00Z',
+  };
+
+  const [a, b] = await Promise.all([
+    json('/api/calendar/events/ev-race-1/note', postJson(base)),
+    json('/api/calendar/events/ev-race-2/note', postJson(base)),
+  ]);
+
+  expect(a.status).toBe(201);
+  expect(b.status).toBe(201);
+  expect(a.body.path).not.toBe(b.body.path);
+  expect([a.body.path, b.body.path].sort()).toEqual([
+    'Eventos/2026-11-28 - Sync Concorrente (2).md',
+    'Eventos/2026-11-28 - Sync Concorrente.md',
+  ]);
+});
