@@ -1,4 +1,4 @@
-import type { Edge, Node } from '@xyflow/react';
+import type { Connection, Edge, Node } from '@xyflow/react';
 
 // JSON Canvas (jsoncanvas.org). Guardamos o nó/aresta original em `raw` para não perder
 // campos que o Sefer ainda não edita (cor, grupos, links, lados das setas, extras do Obsidian).
@@ -19,6 +19,16 @@ export type CanvasEdgeRaw = {
   [key: string]: unknown;
 };
 export type CanvasDoc = { nodes: CanvasNodeRaw[]; edges: CanvasEdgeRaw[]; [key: string]: unknown };
+
+// Cores 1 a 6 do JSON Canvas (mesmas do Obsidian).
+export const CANVAS_COLORS: Record<string, string> = {
+  '1': '#fb464c',
+  '2': '#e9973f',
+  '3': '#e0de71',
+  '4': '#44cf6e',
+  '5': '#53dfdd',
+  '6': '#a882ff',
+};
 
 export type FlowNode = Node<{ raw: CanvasNodeRaw }, 'text' | 'other'>;
 export type FlowEdge = Edge<{ raw: CanvasEdgeRaw }>;
@@ -50,6 +60,35 @@ export function newTextNode(at: { x: number; y: number }): FlowNode {
   };
 }
 
+export function newEdge(
+  c: Pick<Connection, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>,
+): FlowEdge {
+  const raw: CanvasEdgeRaw = { id: newId(), fromNode: c.source, toNode: c.target };
+  return {
+    id: raw.id,
+    source: c.source,
+    target: c.target,
+    sourceHandle: c.sourceHandle,
+    targetHandle: c.targetHandle,
+    data: { raw },
+  };
+}
+
+// Atualiza campos da aresta; valor vazio ou undefined remove o campo do arquivo.
+export function setEdgeRaw(edge: FlowEdge, patch: { label?: string; color?: string }): FlowEdge {
+  const raw: CanvasEdgeRaw = {
+    id: edge.id,
+    fromNode: edge.source,
+    toNode: edge.target,
+    ...edge.data?.raw,
+  };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value) raw[key] = value;
+    else delete raw[key];
+  }
+  return { ...edge, data: { raw } };
+}
+
 export function toFlow(doc: CanvasDoc): { nodes: FlowNode[]; edges: FlowEdge[] } {
   return {
     nodes: doc.nodes.map((raw) => ({
@@ -64,6 +103,8 @@ export function toFlow(doc: CanvasDoc): { nodes: FlowNode[]; edges: FlowEdge[] }
       id: raw.id,
       source: raw.fromNode,
       target: raw.toNode,
+      sourceHandle: typeof raw.fromSide === 'string' ? raw.fromSide : 'right',
+      targetHandle: typeof raw.toSide === 'string' ? raw.toSide : 'left',
       data: { raw },
     })),
   };
@@ -83,7 +124,14 @@ export function fromFlow(doc: CanvasDoc, nodes: FlowNode[], edges: FlowEdge[]): 
     // Aresta sem uma das pontas não é válida no JSON Canvas.
     edges: edges
       .filter((e) => ids.has(e.source) && ids.has(e.target))
-      .map((e) => ({ ...e.data?.raw, id: e.id, fromNode: e.source, toNode: e.target })),
+      .map((e) => ({
+        ...e.data?.raw,
+        id: e.id,
+        fromNode: e.source,
+        toNode: e.target,
+        ...(e.sourceHandle && { fromSide: e.sourceHandle }),
+        ...(e.targetHandle && { toSide: e.targetHandle }),
+      })),
   };
   return JSON.stringify(out, null, '\t');
 }

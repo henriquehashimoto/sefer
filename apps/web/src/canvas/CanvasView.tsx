@@ -1,6 +1,10 @@
 import {
+  addEdge,
   Background,
+  type Connection,
+  ConnectionMode,
   Controls,
+  MarkerType,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
@@ -9,22 +13,37 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Type } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchCanvas, saveCanvas } from '../api.ts';
 import { ConflictModal, type ConflictState } from '../components/ConflictModal.tsx';
 import { OtherCard, TextCard } from './cards.tsx';
 import {
+  CANVAS_COLORS,
   type CanvasDoc,
   type FlowEdge,
   type FlowNode,
   fromFlow,
+  newEdge,
   newTextNode,
   parseCanvas,
+  setEdgeRaw,
   toFlow,
 } from './jsonCanvas.ts';
 
 const NODE_TYPES = { text: TextCard, other: OtherCard };
 const SAVE_DELAY_MS = 600;
+
+// Aparência derivada de `data.raw` (rótulo, cor): a fonte da verdade continua sendo o JSON Canvas.
+function withDisplay(e: FlowEdge): FlowEdge {
+  const raw = e.data?.raw;
+  const color = CANVAS_COLORS[String(raw?.color ?? '')];
+  return {
+    ...e,
+    label: typeof raw?.label === 'string' ? raw.label : undefined,
+    markerEnd: { type: MarkerType.ArrowClosed, color },
+    style: color ? { stroke: color, strokeWidth: 2 } : undefined,
+  };
+}
 
 function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; hash: string } }) {
   const start = toFlow(initial.doc);
@@ -84,6 +103,19 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
     [save],
   );
 
+  const displayEdges = useMemo(() => edges.map(withDisplay), [edges]);
+  const selectedEdge =
+    edges.filter((e) => e.selected).length === 1 ? edges.find((e) => e.selected) : undefined;
+
+  const onConnect = useCallback(
+    (c: Connection) => setEdges((es) => addEdge(newEdge(c), es)),
+    [setEdges],
+  );
+
+  function patchSelectedEdge(patch: { label?: string; color?: string }) {
+    setEdges((es) => es.map((e) => (e.selected ? setEdgeRaw(e, patch) : e)));
+  }
+
   function addTextCard() {
     const rect = wrapRef.current?.getBoundingClientRect();
     const center = rect
@@ -109,10 +141,12 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
     <div ref={wrapRef} className="relative min-h-0 flex-1" data-testid="canvas-board">
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={displayEdges}
         nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        connectionMode={ConnectionMode.Loose}
         deleteKeyCode={['Backspace', 'Delete']}
         fitView
         proOptions={{ hideAttribution: true }}
@@ -129,6 +163,35 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
           <Type size={14} />
           Novo card de texto
         </button>
+        {selectedEdge && (
+          <div className="flex items-center gap-2 rounded-md border border-line bg-bg-alt px-2 py-1">
+            <input
+              aria-label="Rótulo da seta"
+              placeholder="Rótulo"
+              value={String(selectedEdge.data?.raw.label ?? '')}
+              onChange={(e) => patchSelectedEdge({ label: e.target.value })}
+              className="w-32 bg-transparent text-xs text-fg outline-none"
+            />
+            {Object.entries(CANVAS_COLORS).map(([key, hex]) => (
+              <button
+                key={key}
+                type="button"
+                aria-label={`Cor ${key}`}
+                aria-pressed={selectedEdge.data?.raw.color === key}
+                onClick={() => patchSelectedEdge({ color: key })}
+                style={{ background: hex }}
+                className="h-4 w-4 rounded-full border border-line aria-pressed:ring-2 aria-pressed:ring-accent"
+              />
+            ))}
+            <button
+              type="button"
+              onClick={() => patchSelectedEdge({ color: undefined })}
+              className="text-xs text-muted hover:text-fg"
+            >
+              Sem cor
+            </button>
+          </div>
+        )}
         {saveError && <span className="text-xs text-danger">Erro ao salvar o canvas.</span>}
       </div>
       {conflict && (

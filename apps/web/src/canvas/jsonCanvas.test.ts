@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { fromFlow, newTextNode, parseCanvas, toFlow } from './jsonCanvas.ts';
+import {
+  CANVAS_COLORS,
+  fromFlow,
+  newEdge,
+  newTextNode,
+  parseCanvas,
+  setEdgeRaw,
+  toFlow,
+} from './jsonCanvas.ts';
 
 const DOC = {
   nodes: [
@@ -7,7 +15,7 @@ const DOC = {
     { id: 'g', type: 'group', label: 'Grupo', x: 0, y: 0, width: 500, height: 400 },
     { id: 'l', type: 'link', url: 'https://x.dev', x: 1, y: 2, width: 3, height: 4 },
   ],
-  edges: [{ id: 'e', fromNode: 'a', toNode: 'l', fromSide: 'right', label: 'vai' }],
+  edges: [{ id: 'e', fromNode: 'a', toNode: 'l', fromSide: 'right', toSide: 'left', label: 'vai' }],
   extra: { keep: true },
 };
 
@@ -46,4 +54,38 @@ test('nó novo vira texto e nó removido some do documento', () => {
 
 test('parseCanvas aceita arquivo sem nodes/edges', () => {
   expect(parseCanvas('{}')).toEqual({ nodes: [], edges: [] });
+});
+
+test('nova seta guarda os lados do encaixe e persiste rótulo e cor', () => {
+  const doc = parseCanvas(JSON.stringify(DOC));
+  const { nodes, edges } = toFlow(doc);
+  const created = newEdge({
+    source: 'a',
+    target: 'g',
+    sourceHandle: 'bottom',
+    targetHandle: 'top',
+  });
+  const labeled = setEdgeRaw(created, { label: 'depois', color: '4' });
+  const out = JSON.parse(fromFlow(doc, nodes, [...edges, labeled]));
+  expect(out.edges[1]).toEqual({
+    id: created.id,
+    fromNode: 'a',
+    toNode: 'g',
+    fromSide: 'bottom',
+    toSide: 'top',
+    label: 'depois',
+    color: '4',
+  });
+  expect(CANVAS_COLORS['4']).toBeTruthy();
+});
+
+test('limpar rótulo e cor remove os campos do arquivo', () => {
+  const doc = parseCanvas(JSON.stringify(DOC));
+  const { nodes, edges } = toFlow(doc);
+  const [edge] = edges;
+  if (!edge) throw new Error('sem aresta');
+  const cleared = setEdgeRaw(edge, { label: '', color: undefined });
+  const out = JSON.parse(fromFlow(doc, nodes, [cleared]));
+  expect(out.edges[0]).not.toHaveProperty('label');
+  expect(out.edges[0]).not.toHaveProperty('color');
 });
