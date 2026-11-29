@@ -1,5 +1,6 @@
 import { stripMd } from '@sefer/markdown';
 import {
+  CalendarCheck,
   ChevronDown,
   ChevronRight,
   FilePlus,
@@ -16,6 +17,7 @@ type FileTreeProps = {
   tree: TreeNode[];
   activePath: string | null;
   onSelect: (path: string) => void;
+  onOpenTodayNote?: () => void;
   onCreateNote: () => void;
   onCreateFolder: () => void;
   onRenameNote: (path: string) => void;
@@ -134,6 +136,7 @@ export function FileTree({
   tree,
   activePath,
   onSelect,
+  onOpenTodayNote,
   onCreateNote,
   onCreateFolder,
   onRenameNote,
@@ -157,6 +160,17 @@ export function FileTree({
       <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
         <span className="text-xs font-semibold tracking-wider text-muted uppercase">Arquivos</span>
         <div className="flex items-center gap-1">
+          {onOpenTodayNote && (
+            <button
+              type="button"
+              title="Nota de hoje"
+              aria-label="Nota de hoje"
+              onClick={onOpenTodayNote}
+              className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
+            >
+              <CalendarCheck size={15} />
+            </button>
+          )}
           <button
             type="button"
             title="Nova nota"

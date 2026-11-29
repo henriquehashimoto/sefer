@@ -240,6 +240,17 @@ export type EventNoteResponse = {
   note: NoteFile;
 };
 
+export type DailyNoteResponse = {
+  note: NoteFile;
+  created: boolean;
+  eventsUnavailable: boolean;
+};
+
+export type DailyTemplateResponse = {
+  content: string;
+  isCustom: boolean;
+};
+
 export function localTimeZone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
@@ -284,4 +295,15 @@ export const openOrCreateEventNote = (event: CalendarEvent, timeZone = localTime
       start: event.start,
       end: event.end,
     }),
+  });
+export const openDailyNote = (date: string, timeZone = localTimeZone()) =>
+  request<DailyNoteResponse>(`/api/daily/${encodeURIComponent(date)}`, {
+    method: 'POST',
+    body: JSON.stringify(timeZone ? { timeZone } : {}),
+  });
+export const fetchDailyTemplate = () => request<DailyTemplateResponse>('/api/templates/daily');
+export const saveDailyTemplate = (content: string) =>
+  request<{ ok: true }>('/api/templates/daily', {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
   });

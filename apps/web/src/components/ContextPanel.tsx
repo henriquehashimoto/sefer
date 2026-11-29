@@ -1,12 +1,14 @@
 import { CalendarDays, Link2 } from 'lucide-react';
-import { useState } from 'react';
-import type { Backlink } from '../api.ts';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Backlink, NoteSummary } from '../api.ts';
 import { DayAgenda } from '../calendar/DayAgenda.tsx';
 import type { OpenEventNoteHandler } from '../calendar/hooks.tsx';
+import { MiniCalendar } from '../calendar/MiniCalendar.tsx';
 import { LocalGraphWidget } from '../graph/LocalGraphWidget.tsx';
 
 type ContextTab = 'agenda' | 'backlinks';
 const TAB_KEY = 'sefer.contextTab';
+const DAILY_PATH_RE = /^Daily\/(\d{4}-\d{2}-\d{2})\.md$/;
 
 function readTab(): ContextTab {
   try {
@@ -23,33 +25,65 @@ const tabClass = (active: boolean) =>
 
 export function ContextPanel({
   activePath,
+  notes,
   graphRevision,
   backlinks,
   hiddenCalendars,
+  requestedAgenda = null,
   onSelect,
   onCreateNote,
+  onSelectDailyDate,
   onOpenCalendar,
   onOpenEventNote,
 }: {
   activePath: string | null;
+  notes: NoteSummary[];
   graphRevision: number;
   backlinks: Backlink[];
   hiddenCalendars: string[];
+  requestedAgenda?: { date: string | null; seq: number } | null;
   onSelect: (path: string) => void;
   onCreateNote: (name: string) => void;
+  onSelectDailyDate: (date: string) => void;
   onOpenCalendar: () => void;
   onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const [tab, setTab] = useState(readTab);
+  const [agendaSync, setAgendaSync] = useState<{ date: string; seq: number } | null>(null);
 
-  const select = (next: ContextTab) => {
+  const select = useCallback((next: ContextTab) => {
     setTab(next);
     try {
       localStorage.setItem(TAB_KEY, next);
     } catch {
       // Sem storage (aba privada): a escolha vale só nesta sessão.
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!requestedAgenda) return;
+    select('agenda');
+    if (requestedAgenda.date) {
+      const targetDate = requestedAgenda.date;
+      setAgendaSync((prev) => ({ date: targetDate, seq: (prev?.seq ?? 0) + 1 }));
+    }
+  }, [requestedAgenda, select]);
+
+  const existingDailyDates = useMemo(() => {
+    const dates = new Set<string>();
+    for (const note of notes) {
+      const match = DAILY_PATH_RE.exec(note.path);
+      if (match?.[1]) dates.add(match[1]);
+    }
+    return dates;
+  }, [notes]);
+
+  const activeDailyDate = activePath ? (DAILY_PATH_RE.exec(activePath)?.[1] ?? null) : null;
+
+  function handleSelectDailyDate(date: string) {
+    setAgendaSync((prev) => ({ date, seq: (prev?.seq ?? 0) + 1 }));
+    onSelectDailyDate(date);
+  }
 
   return (
     <aside
@@ -88,8 +122,15 @@ export function ContextPanel({
           aria-labelledby="context-tab-agenda"
           className="flex min-h-0 flex-1 flex-col"
         >
+          <MiniCalendar
+            existingDates={existingDailyDates}
+            activeDate={activeDailyDate}
+            onSelectDate={handleSelectDailyDate}
+          />
           <DayAgenda
             hiddenCalendars={hiddenCalendars}
+            selectedDate={agendaSync?.date ?? null}
+            selectedDateSeq={agendaSync?.seq ?? 0}
             onOpenCalendar={onOpenCalendar}
             onOpenEventNote={onOpenEventNote}
           />

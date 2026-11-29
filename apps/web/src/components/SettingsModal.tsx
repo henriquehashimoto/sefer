@@ -17,6 +17,8 @@ type SettingsModalProps = {
   onSaveSnippet?: (name: string, css: string, isNew: boolean) => Promise<void> | void;
   onLoadSnippetCss?: (name: string) => Promise<string>;
   onDeleteSnippet?: (name: string) => void;
+  onLoadDailyTemplate?: () => Promise<string>;
+  onSaveDailyTemplate?: (content: string) => Promise<void> | void;
   onInvalidThemeFile?: (message: string) => void;
   onClose: () => void;
 };
@@ -48,16 +50,23 @@ export function SettingsModal({
   onSaveSnippet,
   onLoadSnippetCss,
   onDeleteSnippet,
+  onLoadDailyTemplate,
+  onSaveDailyTemplate,
   onInvalidThemeFile,
   onClose,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [editor, setEditor] = useState<SnippetEditorState | null>(null);
   const [savingSnippet, setSavingSnippet] = useState(false);
+  const [dailyTemplate, setDailyTemplate] = useState('');
+  const [loadingDailyTemplate, setLoadingDailyTemplate] = useState(false);
+  const [savingDailyTemplate, setSavingDailyTemplate] = useState(false);
+  const [dailyTemplateLoaded, setDailyTemplateLoaded] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setEditor(null);
+      setDailyTemplateLoaded(false);
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -69,6 +78,27 @@ export function SettingsModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open || !onLoadDailyTemplate) return;
+    let cancelled = false;
+    setLoadingDailyTemplate(true);
+    void onLoadDailyTemplate()
+      .then((content) => {
+        if (cancelled) return;
+        setDailyTemplate(content);
+        setDailyTemplateLoaded(true);
+      })
+      .catch(() => {
+        // Erro reportado pelo chamador
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDailyTemplate(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, onLoadDailyTemplate]);
 
   if (!open) return null;
 
@@ -106,6 +136,18 @@ export function SettingsModal({
       setEditor(null);
     } finally {
       setSavingSnippet(false);
+    }
+  }
+
+  async function handleSubmitDailyTemplate() {
+    if (!onSaveDailyTemplate) return;
+    setSavingDailyTemplate(true);
+    try {
+      await onSaveDailyTemplate(dailyTemplate);
+    } catch {
+      // Erro reportado pelo chamador
+    } finally {
+      setSavingDailyTemplate(false);
     }
   }
 
@@ -382,6 +424,42 @@ export function SettingsModal({
               </ul>
             )}
           </section>
+
+          {onLoadDailyTemplate && onSaveDailyTemplate && (
+            <section className="space-y-3 border-t border-line pt-5">
+              <div>
+                <h3 className="text-sm font-semibold text-fg">Daily Notes</h3>
+                <p className="text-xs text-muted">
+                  Template usado ao criar novas notas diárias em{' '}
+                  <code>.sefer/templates/daily.md</code>. Variáveis: <code>{'{{date}}'}</code>,{' '}
+                  <code>{'{{date_long}}'}</code> e <code>{'{{events}}'}</code>.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="daily-template" className="sr-only">
+                  Template da nota diária
+                </label>
+                <textarea
+                  id="daily-template"
+                  rows={6}
+                  disabled={loadingDailyTemplate || savingDailyTemplate}
+                  value={dailyTemplate}
+                  onChange={(e) => setDailyTemplate(e.target.value)}
+                  className="w-full rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-xs text-fg disabled:opacity-60"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={loadingDailyTemplate || savingDailyTemplate || !dailyTemplateLoaded}
+                    onClick={() => void handleSubmitDailyTemplate()}
+                    className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-bg disabled:opacity-50"
+                  >
+                    {savingDailyTemplate ? 'Salvando…' : 'Salvar template'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>

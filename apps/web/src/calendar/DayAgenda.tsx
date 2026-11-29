@@ -4,7 +4,7 @@ import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type GoogleErrorHandler,
   type OpenEventNoteHandler,
@@ -25,10 +25,14 @@ const navButton = 'rounded-md p-1 text-muted hover:bg-hover hover:text-fg';
 /** Agenda de um dia no painel direito. */
 export function DayAgenda({
   hiddenCalendars,
+  selectedDate = null,
+  selectedDateSeq = 0,
   onOpenCalendar,
   onOpenEventNote,
 }: {
   hiddenCalendars: string[];
+  selectedDate?: string | null;
+  selectedDateSeq?: number;
   onOpenCalendar: () => void;
   onOpenEventNote?: OpenEventNoteHandler;
 }) {
@@ -56,6 +60,8 @@ export function DayAgenda({
       {error && <ErrorNotice message={error} onClose={() => setError(null)} />}
       <DayGrid
         hiddenCalendars={hiddenCalendars}
+        selectedDate={selectedDate}
+        selectedDateSeq={selectedDateSeq}
         onGoogleError={handleGoogleError}
         onOpenEventNote={onOpenEventNote}
       />
@@ -65,21 +71,33 @@ export function DayAgenda({
 
 function DayGrid({
   hiddenCalendars,
+  selectedDate,
+  selectedDateSeq,
   onGoogleError,
   onOpenEventNote,
 }: {
   hiddenCalendars: string[];
+  selectedDate: string | null;
+  selectedDateSeq: number;
   onGoogleError: GoogleErrorHandler;
   onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const calendarRef = useRef<FullCalendar>(null);
-  const [day, setDay] = useState(() => new Date());
+  const [day, setDay] = useState(() =>
+    selectedDate ? new Date(`${selectedDate}T00:00:00`) : new Date(),
+  );
   const { stale, editProps, modal } = useEditableCalendar({
     hiddenCalendars,
     onGoogleError,
     onOpenEventNote,
   });
   const api = () => calendarRef.current?.getApi();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: selectedDateSeq força sincronização ao clicar no mesmo dia novamente
+  useEffect(() => {
+    if (!selectedDate) return;
+    calendarRef.current?.getApi().gotoDate(selectedDate);
+  }, [selectedDate, selectedDateSeq]);
 
   const handleDatesSet = (arg: DatesSetArg) => {
     editProps.datesSet(arg);

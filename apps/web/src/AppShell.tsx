@@ -26,6 +26,7 @@ import {
   deleteTheme,
   type EventNoteResponse,
   fetchBacklinks,
+  fetchDailyTemplate,
   fetchNote,
   fetchNotes,
   fetchSettings,
@@ -37,7 +38,9 @@ import {
   fetchTree,
   logout,
   type NoteSummary,
+  openDailyNote,
   renameNote,
+  saveDailyTemplate,
   saveNote,
   saveSnippet,
   saveTheme,
@@ -47,6 +50,7 @@ import {
   type VaultSettings,
 } from './api.ts';
 import { CalendarView } from './calendar/CalendarView.tsx';
+import { localTodayIso } from './calendar/MiniCalendar.tsx';
 import { ConflictModal, type ConflictState } from './components/ConflictModal.tsx';
 import { ContextPanel } from './components/ContextPanel.tsx';
 import { FileTree } from './components/FileTree.tsx';
@@ -114,6 +118,7 @@ const iconButton = 'rounded-md p-2 text-muted hover:bg-hover hover:text-fg';
 // Referência estável: um [] novo a cada render recalcularia os eventos do calendário.
 const NO_HIDDEN_CALENDARS: string[] = [];
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAILY_LINK_RE = /^Daily\/(\d{4}-\d{2}-\d{2})$/i;
 
 type LinkedEventInfo = { eventId: string; date: string | null };
 
@@ -163,6 +168,10 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
 
   const [activePath, setActivePath] = useState<string | null>(null);
   const [linkedEvent, setLinkedEvent] = useState<LinkedEventInfo | null>(null);
+  const [requestedAgenda, setRequestedAgenda] = useState<{
+    date: string | null;
+    seq: number;
+  } | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const [graphRevision, setGraphRevision] = useState(0);
   const [initialContent, setInitialContent] = useState('');
@@ -387,6 +396,33 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         showToast(`Snippet "${name}" excluído.`);
       } catch {
         showToast('Não foi possível excluir o snippet.');
+      }
+    },
+    [showToast],
+  );
+
+  const handleLoadDailyTemplate = useCallback(async () => {
+    try {
+      const res = await fetchDailyTemplate();
+      return res.content;
+    } catch {
+      showToast('Não foi possível carregar o template da nota diária.');
+      throw new Error('daily_template_load_failed');
+    }
+  }, [showToast]);
+
+  const handleSaveDailyTemplate = useCallback(
+    async (content: string) => {
+      try {
+        await saveDailyTemplate(content);
+        showToast('Template da nota diária salvo.');
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 413) {
+          showToast('Template excede o limite de tamanho.');
+        } else {
+          showToast('Não foi possível salvar o template da nota diária.');
+        }
+        throw err;
       }
     },
     [showToast],
@@ -642,6 +678,27 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     }
   }
 
+  const handleOpenDailyNote = useCallback(
+    async (date: string) => {
+      if (dirtyRef.current) {
+        await persistCurrent();
+      }
+      try {
+        const result = await openDailyNote(date);
+        if (result.created) {
+          await refreshMetadata(result.note.path);
+        }
+        await openNote(result.note.path);
+        if (result.eventsUnavailable) {
+          showToast('Nota diária criada sem os eventos do Google Agenda.');
+        }
+      } catch {
+        showToast(`Não foi possível abrir a nota diária de ${date}.`);
+      }
+    },
+    [openNote, persistCurrent, refreshMetadata, showToast],
+  );
+
   const handleOpenWikiLink = useCallback(
     async (target: string) => {
       const resolved = resolveTargetToPath(target, notes);
@@ -649,10 +706,24 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         await openNote(resolved);
         return;
       }
+      const dailyMatch = DAILY_LINK_RE.exec(target.trim().replace(/\.md$/i, ''));
+      if (dailyMatch?.[1]) {
+        await handleOpenDailyNote(dailyMatch[1]);
+        return;
+      }
       await handleCreateNote(target);
     },
-    [handleCreateNote, notes, openNote],
+    [handleCreateNote, handleOpenDailyNote, notes, openNote],
   );
+
+  const handleOpenEventBadge = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024 && linkedEvent) {
+      setRightOpen(true);
+      setRequestedAgenda((prev) => ({ date: linkedEvent.date, seq: (prev?.seq ?? 0) + 1 }));
+    } else {
+      setMainView('calendar');
+    }
+  }, [linkedEvent]);
 
   const handleOpenEventNote = useCallback(
     async (result: EventNoteResponse) => {
@@ -819,6 +890,10 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
                   if (window.innerWidth < 768) setLeftOpen(false);
                   void openNote(p);
                 }}
+                onOpenTodayNote={() => {
+                  if (window.innerWidth < 768) setLeftOpen(false);
+                  void handleOpenDailyNote(localTodayIso());
+                }}
                 onCreateNote={() => void handleCreateNote()}
                 onCreateFolder={() => void handleCreateFolder()}
                 onRenameNote={(p) => void handleRenameNote(p)}
@@ -881,7 +956,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
                           ? `Evento vinculado (${linkedEvent.date})`
                           : 'Evento vinculado'
                       }
-                      onClick={() => setMainView('calendar')}
+                      onClick={handleOpenEventBadge}
                       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent hover:bg-accent/20"
                     >
                       <CalendarDays size={12} />
@@ -990,11 +1065,14 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         <div className="hidden lg:flex">
           <ContextPanel
             activePath={activePath}
+            notes={notes}
             graphRevision={graphRevision}
             backlinks={backlinks}
             hiddenCalendars={settings.hiddenCalendars ?? NO_HIDDEN_CALENDARS}
+            requestedAgenda={requestedAgenda}
             onSelect={(p) => void openNote(p)}
             onCreateNote={(name) => void handleCreateNote(name)}
+            onSelectDailyDate={(date) => void handleOpenDailyNote(date)}
             onOpenCalendar={() => setMainView('calendar')}
             onOpenEventNote={handleOpenEventNote}
           />
@@ -1026,6 +1104,8 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         onSaveSnippet={handleSaveSnippet}
         onLoadSnippetCss={handleLoadSnippetCss}
         onDeleteSnippet={(name) => void handleDeleteSnippet(name)}
+        onLoadDailyTemplate={handleLoadDailyTemplate}
+        onSaveDailyTemplate={handleSaveDailyTemplate}
         onInvalidThemeFile={showToast}
         onClose={() => setSettingsOpen(false)}
       />
