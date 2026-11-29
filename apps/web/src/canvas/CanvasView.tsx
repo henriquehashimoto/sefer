@@ -151,6 +151,8 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        // O pan do React Flow cancela o mousedown, então clicar no fundo não tira o foco sozinho.
+        onPaneClick={() => (document.activeElement as HTMLElement | null)?.blur()}
         connectionMode={ConnectionMode.Loose}
         deleteKeyCode={['Backspace', 'Delete']}
         fitView

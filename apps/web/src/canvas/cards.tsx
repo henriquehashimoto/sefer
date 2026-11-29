@@ -36,6 +36,9 @@ export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
           autoFocus
           aria-label="Editar texto do card"
           defaultValue={text}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') e.currentTarget.blur();
+          }}
           onBlur={(e) => {
             updateNodeData(id, { raw: { ...data.raw, text: e.target.value } });
             setEditing(false);

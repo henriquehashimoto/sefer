@@ -1,0 +1,129 @@
+import { expect, type Page, test } from '@playwright/test';
+import { base32Decode, generateTotp } from '../apps/server/src/auth/totp.ts';
+import { E2E_PASSWORD, E2E_SECRET } from './constants.ts';
+
+async function authenticate(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('Senha').fill(E2E_PASSWORD);
+  await page.getByLabel('Código 2FA').fill(generateTotp(base32Decode(E2E_SECRET), Date.now()));
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByTestId('markdown-editor')).toBeVisible();
+}
+
+async function box(locator: ReturnType<Page['locator']>) {
+  const b = await locator.boundingBox();
+  if (!b) throw new Error('elemento sem caixa');
+  return b;
+}
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+}
+
+const savedCanvas = (page: Page, file: string) =>
+  page.request.get(`/api/canvas?path=${encodeURIComponent(file)}`).then(async (res) => {
+    if (!res.ok()) return null;
+    return JSON.parse(((await res.json()) as { content: string }).content) as {
+      nodes: { type: string; text?: string; file?: string }[];
+      edges: { label?: string; color?: string }[];
+    };
+  });
+
+test('canvas: criar, cards de texto e de nota, seta, persistir, abrir nota, renomear e excluir', async ({
+  page,
+}) => {
+  let promptAnswer = '';
+  page.on('dialog', (d) => void (d.type() === 'prompt' ? d.accept(promptAnswer) : d.accept()));
+  await authenticate(page);
+
+  // Criar o canvas pela árvore
+  promptAnswer = 'Fluxo E2E';
+  await page.getByRole('button', { name: 'Novo canvas' }).click();
+  const board = page.getByTestId('canvas-board');
+  await expect(board).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fluxo E2E', exact: true })).toBeVisible();
+
+  // Dois cards de texto: o primeiro é arrastado para a esquerda antes de criar o segundo
+  await page.getByRole('button', { name: 'Novo card de texto' }).click();
+  const first = page.locator('.react-flow__node').first();
+  const start = await box(first);
+  await drag(
+    page,
+    { x: start.x + start.width / 2, y: start.y + start.height / 2 },
+    { x: start.x + start.width / 2 - 300, y: start.y + start.height / 2 },
+  );
+  await first.getByRole('button', { name: 'Card de texto' }).dblclick();
+  await first.getByLabel('Editar texto do card').fill('Início do **fluxo**');
+  await board.locator('.react-flow__pane').click({ position: { x: 900, y: 620 } });
+  await expect(first.locator('strong')).toHaveText('fluxo');
+
+  await page.getByRole('button', { name: 'Novo card de texto' }).click();
+  const second = page.locator('.react-flow__node').nth(1);
+  await second.getByRole('button', { name: 'Card de texto' }).dblclick();
+  await second.getByLabel('Editar texto do card').fill('Decisão');
+  await board.locator('.react-flow__pane').click({ position: { x: 900, y: 620 } });
+
+  // Afasta o segundo card (nasce no centro, sobreposto ao primeiro) para os encaixes ficarem livres
+  const placed = await box(second);
+  await drag(
+    page,
+    { x: placed.x + placed.width * 0.85, y: placed.y + placed.height / 2 },
+    { x: placed.x + placed.width * 0.85 + 260, y: placed.y + placed.height / 2 },
+  );
+
+  // Seta do lado direito do primeiro ao lado esquerdo do segundo, com rótulo e cor
+  const from = await box(first.locator('.react-flow__handle-right'));
+  const to = await box(second.locator('.react-flow__handle-left'));
+  await drag(
+    page,
+    { x: from.x + from.width / 2, y: from.y + from.height / 2 },
+    { x: to.x + to.width / 2, y: to.y + to.height / 2 },
+  );
+  await expect(board.locator('.react-flow__edge')).toHaveCount(1);
+  // Enquadra tudo e clica no meio da seta
+  await board.getByRole('button', { name: 'fit view' }).click();
+  const line = await box(board.locator('.react-flow__edge-path').first());
+  await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2);
+  await page.getByLabel('Rótulo da seta').fill('depois');
+  await page.getByRole('button', { name: 'Cor 4' }).click();
+  await expect(board.locator('.react-flow__edge-textwrapper')).toContainText('depois');
+
+  // Card de nota pelo seletor
+  await page.getByRole('button', { name: 'Adicionar nota' }).click();
+  await page.getByLabel('Ir para nota').fill('Bem-vindo');
+  await page.keyboard.press('Enter');
+  await expect(board.getByRole('button', { name: /Abrir nota/ })).toBeVisible();
+
+  // Persistiu no arquivo
+  await expect
+    .poll(async () => {
+      const doc = await savedCanvas(page, 'Fluxo E2E.canvas');
+      return doc && [doc.nodes.map((n) => n.type).sort(), doc.edges[0]?.label, doc.edges[0]?.color];
+    })
+    .toEqual([['file', 'text', 'text'], 'depois', '4']);
+
+  // Recarregar e reabrir pela árvore
+  await page.reload();
+  await expect(page.getByTestId('markdown-editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Fluxo E2E', exact: true }).click();
+  await expect(board.getByText('Decisão')).toBeVisible();
+  await expect(board.locator('.react-flow__edge-textwrapper')).toContainText('depois');
+
+  // Duplo clique no card de nota abre a nota no editor
+  await board.getByRole('button', { name: /Abrir nota/ }).dblclick();
+  await expect(page.getByTestId('markdown-editor')).toBeVisible();
+
+  // Renomear e excluir pela árvore
+  promptAnswer = 'Fluxo renomeado';
+  await page.getByRole('button', { name: 'Renomear Fluxo E2E' }).click({ force: true });
+  await expect(page.getByRole('button', { name: 'Fluxo renomeado', exact: true })).toBeVisible();
+  expect(await savedCanvas(page, 'Fluxo E2E.canvas')).toBeNull();
+
+  await page.getByRole('button', { name: 'Excluir Fluxo renomeado' }).click({ force: true });
+  await expect(page.getByRole('button', { name: 'Fluxo renomeado', exact: true })).toHaveCount(0);
+  expect(await savedCanvas(page, 'Fluxo renomeado.canvas')).toBeNull();
+});
