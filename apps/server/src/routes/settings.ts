@@ -6,15 +6,21 @@ import {
   listCssAssets,
   PayloadTooLargeError,
   readCssAsset,
+  readDailyTemplate,
   readSettings,
   updateSettings,
   VaultSettingsPatchSchema,
   writeCssAsset,
+  writeDailyTemplate,
 } from '../settings/service.ts';
 import { InvalidPathError, NotFoundError } from '../vault/paths.ts';
 
 const PutCssBody = z.object({
   css: z.string(),
+});
+
+const PutTemplateBody = z.object({
+  content: z.string(),
 });
 
 function handleSettingsError(c: Context, err: unknown) {
@@ -107,4 +113,23 @@ export function registerSettingsRoutes(app: Hono, vaultDir: string) {
 
   registerCssAssetRoutes(app, vaultDir, 'themes', 'theme');
   registerCssAssetRoutes(app, vaultDir, 'snippets', 'snippet');
+
+  app.get('/api/templates/daily', (c) => {
+    try {
+      return c.json(readDailyTemplate(vaultDir));
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
+
+  app.put('/api/templates/daily', async (c) => {
+    const parsed = PutTemplateBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      writeDailyTemplate(vaultDir, parsed.data.content);
+      return c.json({ ok: true });
+    } catch (err) {
+      return handleSettingsError(c, err);
+    }
+  });
 }

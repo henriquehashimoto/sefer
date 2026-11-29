@@ -1,5 +1,6 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
+import { openOrCreateDailyNote, parseIsoDate } from '../calendar/daily.ts';
 import { openOrCreateEventNote } from '../calendar/event-note.ts';
 import { type CalendarEvent, createCalendarService } from '../calendar/service.ts';
 import {
@@ -62,6 +63,10 @@ const EventNoteBody = z.object({
   allDay: EventFields.allDay.optional(),
   start: EventFields.start.optional(),
   end: EventFields.end.optional(),
+});
+
+const DailyNoteBody = z.object({
+  timeZone: z.string().trim().min(1).max(100).optional(),
 });
 
 function handleGoogleError(c: Context, err: unknown) {
@@ -215,5 +220,33 @@ export function registerCalendarRoutes(
     } catch (err) {
       return handleGoogleError(c, err);
     }
+  });
+
+  app.post('/api/daily/:date', async (c) => {
+    const date = parseIsoDate(c.req.param('date'));
+    if (!date) return c.json({ error: 'invalid_request' }, 400);
+
+    const rawText = await c.req.text();
+    let parsedBody: { timeZone?: string } = {};
+    if (rawText.trim()) {
+      let jsonBody: unknown;
+      try {
+        jsonBody = JSON.parse(rawText);
+      } catch {
+        return c.json({ error: 'invalid_request' }, 400);
+      }
+      const parsed = DailyNoteBody.safeParse(jsonBody);
+      if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+      parsedBody = parsed.data;
+    }
+
+    const result = await openOrCreateDailyNote({
+      vaultDir,
+      indexer,
+      calendar,
+      date,
+      timeZone: parsedBody.timeZone,
+    });
+    return c.json(result, result.created ? 201 : 200);
   });
 }

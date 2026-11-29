@@ -23,6 +23,17 @@ export class PayloadTooLargeError extends Error {
 }
 
 export const MAX_CSS_BYTES = 512 * 1024;
+export const MAX_TEMPLATE_BYTES = 128 * 1024;
+
+export const DEFAULT_DAILY_TEMPLATE = `# {{date}}
+
+## Agenda
+
+{{events}}
+
+## Notas
+
+`;
 
 export const ColorSchemeSchema = z.enum(['system', 'light', 'dark']);
 export type ColorScheme = z.infer<typeof ColorSchemeSchema>;
@@ -265,4 +276,23 @@ export function deleteCssAsset(vaultDir: string, kind: CssAssetKind, rawName: st
       });
     }
   }
+}
+
+export function readDailyTemplate(vaultDir: string): { content: string; isCustom: boolean } {
+  const filePath = resolveSeferPath(vaultDir, 'templates', 'daily.md');
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+    return { content: DEFAULT_DAILY_TEMPLATE, isCustom: false };
+  }
+  if (statSync(filePath).size > MAX_TEMPLATE_BYTES) {
+    throw new PayloadTooLargeError('Template exceeds maximum allowed size');
+  }
+  return { content: readFileSync(filePath, 'utf8'), isCustom: true };
+}
+
+export function writeDailyTemplate(vaultDir: string, content: string): void {
+  if (Buffer.byteLength(content, 'utf8') > MAX_TEMPLATE_BYTES) {
+    throw new PayloadTooLargeError('Template exceeds maximum allowed size');
+  }
+  const filePath = resolveSeferPath(vaultDir, 'templates', 'daily.md');
+  writeAtomicFile(filePath, content);
 }

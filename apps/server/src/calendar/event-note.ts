@@ -44,7 +44,7 @@ function extractEventDate(event: CalendarEvent, timeZone: string): string {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
-function formatTimeInTimeZone(iso: string, timeZone: string): string {
+export function formatTimeInTimeZone(iso: string, timeZone: string): string {
   const get = formatParts(iso, timeZone, {
     hour: '2-digit',
     minute: '2-digit',

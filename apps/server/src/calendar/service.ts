@@ -104,6 +104,23 @@ export function createCalendarService(google: GoogleClient) {
     return null;
   };
 
+  const findCachedWindow = (from: string, to: string): CalendarEvent[] | null => {
+    const exact = cachedEvents.get(`${from}|${to}`);
+    if (exact) return exact;
+    const reqFrom = Date.parse(from);
+    const reqTo = Date.parse(to);
+    const entries = [...cachedEvents.entries()];
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (!entry) continue;
+      const [winFrom, winTo] = entry[0].split('|');
+      if (winFrom && winTo && Date.parse(winFrom) <= reqFrom && Date.parse(winTo) >= reqTo) {
+        return entry[1];
+      }
+    }
+    return null;
+  };
+
   return {
     clearCache,
 
@@ -149,7 +166,7 @@ export function createCalendarService(google: GoogleClient) {
         }
         return { events, stale: false };
       } catch (err) {
-        const cached = cachedEvents.get(key);
+        const cached = findCachedWindow(from, to);
         if (err instanceof GoogleUnavailableError && cached) {
           return { events: cached, stale: true };
         }
