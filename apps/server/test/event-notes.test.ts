@@ -1,6 +1,12 @@
+import { unlinkSync } from 'node:fs';
+import path from 'node:path';
 import { parseNote } from '@sefer/markdown';
 import { expect, test } from 'vitest';
-import { buildEventNotePath, renderEventNote } from '../src/calendar/event-note.ts';
+import {
+  buildEventNotePath,
+  renderEventNote,
+  resolveTimeZone,
+} from '../src/calendar/event-note.ts';
 import type { CalendarEvent } from '../src/calendar/service.ts';
 import { FAKE_EMAIL, WORK_CALENDAR } from './fake-google.ts';
 import { googleClient } from './google-helpers.ts';
@@ -59,18 +65,24 @@ test('renderEventNote gera frontmatter válido, horário no fuso informado e wik
 
 test('renderEventNote formata evento de dia inteiro sem descrição e escapa frontmatter especial', () => {
   const md = renderEventNote(
-    { ...allDayEvent, id: 'evt:especial #1', calendarId: '[cal]' },
+    { ...allDayEvent, id: 'evt:"especial" #1', calendarId: '@true' },
     'America/Sao_Paulo',
   );
   expect(md).toContain('- **Data:** [[Daily/2026-11-28|2026-11-28]] · Dia inteiro');
   expect(md).not.toContain('**Descrição:**');
+  expect(md).toContain('event: \'evt:"especial" #1\'');
+  expect(md).toContain("calendar: '@true'");
 
   const parsed = parseNote('Eventos/2026-11-28 - Feriado nacional.md', md);
   expect(parsed.frontmatter).toEqual({
-    event: 'evt:especial #1',
-    calendar: '[cal]',
+    event: 'evt:"especial" #1',
+    calendar: '@true',
     date: '2026-11-28',
   });
+
+  expect(resolveTimeZone(undefined)).toBe('America/Sao_Paulo');
+  expect(resolveTimeZone('Fuso/Invalido')).toBe('America/Sao_Paulo');
+  expect(resolveTimeZone('UTC')).toBe('UTC');
 });
 
 test('buildEventNotePath sanitiza caracteres inválidos e resolve colisões com sufixo numérico', () => {
@@ -131,7 +143,7 @@ test('POST /api/calendar/events/:id/note cria nota buscando do Google, reabre se
   });
   expect(putRes.status).toBe(200);
 
-  // Com o Google fora do ar ou desconectado, reabrir a mesma nota retorna 200 e preserva edições.
+  // Com o Google fora do ar, reabrir a mesma nota retorna 200 e preserva edições.
   google.state.mode = 'down';
   const reopened = await json(
     '/api/calendar/events/reuniao/note',
@@ -142,14 +154,59 @@ test('POST /api/calendar/events/:id/note cria nota buscando do Google, reabre se
   expect(reopened.body.path).toBe(notePath);
   expect((reopened.body.note as { content: string }).content).toBe(edited);
 
-  // Evento de dia inteiro também cria nota com marcador "Dia inteiro".
+  // Mesmo com a conta Google desconectada, a nota existente continua abrindo normalmente.
+  await json('/api/google/disconnect', { method: 'POST' });
+  const reopenedDisconnected = await json(
+    '/api/calendar/events/reuniao/note',
+    postJson({ calendarId: WORK_CALENDAR }),
+  );
+  expect(reopenedDisconnected.status).toBe(200);
+  expect(reopenedDisconnected.body.created).toBe(false);
+  expect(reopenedDisconnected.body.path).toBe(notePath);
+
+  // Valida tipos inválidos no body mesmo ao tentar reabrir nota existente.
+  const badReopen = await json(
+    '/api/calendar/events/reuniao/note',
+    postJson({ calendarId: WORK_CALENDAR, allDay: 'sim' }),
+  );
+  expect(badReopen.status).toBe(400);
+
+  // Reconecta e cria nota de dia inteiro enviando apenas { calendarId } (usa fuso padrão).
   google.state.mode = 'ok';
+  await connect();
   const holiday = await json(
     '/api/calendar/events/feriado/note',
-    postJson({ calendarId: FAKE_EMAIL, timeZone: 'America/Sao_Paulo' }),
+    postJson({ calendarId: FAKE_EMAIL }),
   );
   expect(holiday.status).toBe(201);
   expect((holiday.body.note as { content: string }).content).toContain('· Dia inteiro');
+});
+
+test('POST /api/calendar/events/:id/note evita duplicatas concorrentes, usa cache offline e recupera índice defasado', async () => {
+  const { json, connect, google, vaultDir } = await googleClient();
+  await connect();
+
+  // Popula o cache de janela, derruba o Google e dispara duas criações simultâneas sem metadados no body.
+  await json(WEEK);
+  google.state.mode = 'down';
+  const [r1, r2] = await Promise.all([
+    json('/api/calendar/events/reuniao/note', postJson({ calendarId: WORK_CALENDAR })),
+    json('/api/calendar/events/reuniao/note', postJson({ calendarId: WORK_CALENDAR })),
+  ]);
+  expect([r1.status, r2.status].sort()).toEqual([200, 201]);
+  expect(r1.body.path).toBe(r2.body.path);
+  expect([r1.body.created, r2.body.created].sort()).toEqual([false, true]);
+
+  // Se o arquivo .md sumir externamente antes do watcher atualizar o índice, a rota recria a nota.
+  const notePath = r1.body.path as string;
+  unlinkSync(path.join(vaultDir, notePath));
+  const recreated = await json(
+    '/api/calendar/events/reuniao/note',
+    postJson({ calendarId: WORK_CALENDAR }),
+  );
+  expect(recreated.status).toBe(201);
+  expect(recreated.body.created).toBe(true);
+  expect(recreated.body.path).toBe(notePath);
 });
 
 test('POST /api/calendar/events/:id/note funciona offline com metadados no body, resolve colisão e valida entrada', async () => {
@@ -175,6 +232,19 @@ test('POST /api/calendar/events/:id/note funciona offline com metadados no body,
   const second = await json('/api/calendar/events/ev-b/note', postJson(meta));
   expect(second.status).toBe(201);
   expect(second.body.path).toBe('Eventos/2026-11-28 - Sync- Produto - Design (2).md');
+
+  // Evento com horário de duração zero (start === end, aceito pelo Google) é permitido nos metadados.
+  const zeroDuration = await json(
+    '/api/calendar/events/ev-zero/note',
+    postJson({
+      ...meta,
+      title: 'Marco',
+      start: '2026-11-28T13:00:00Z',
+      end: '2026-11-28T13:00:00Z',
+    }),
+  );
+  expect(zeroDuration.status).toBe(201);
+  expect((zeroDuration.body.note as { content: string }).content).toContain('· 10:00–10:00');
 
   // Metadados parciais ou inválidos retornam 400.
   const bad = await json(

@@ -1,7 +1,6 @@
-import { existsSync } from 'node:fs';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { buildEventNotePath, renderEventNote } from '../calendar/event-note.ts';
+import { openOrCreateEventNote } from '../calendar/event-note.ts';
 import { type CalendarEvent, createCalendarService } from '../calendar/service.ts';
 import {
   type GoogleClient,
@@ -12,7 +11,6 @@ import {
   GoogleUnavailableError,
 } from '../google/service.ts';
 import type { Indexer } from '../index/indexer.ts';
-import { NotFoundError, readNote, resolveVaultPath, writeNote } from '../vault/service.ts';
 
 const WindowQuery = z
   .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
@@ -20,43 +18,50 @@ const WindowQuery = z
 
 const DateTime = z.iso.datetime({ offset: true });
 
-function hasValidEventRange(allDay: boolean, start: string, end: string): boolean {
-  return allDay
-    ? z.iso.date().safeParse(start).success && z.iso.date().safeParse(end).success && end > start
-    : DateTime.safeParse(start).success &&
-        DateTime.safeParse(end).success &&
-        Date.parse(end) > Date.parse(start);
+function hasValidEventRange(
+  allDay: boolean,
+  start: string,
+  end: string,
+  allowZeroDuration = false,
+): boolean {
+  if (allDay) {
+    return (
+      z.iso.date().safeParse(start).success && z.iso.date().safeParse(end).success && end > start
+    );
+  }
+  if (!DateTime.safeParse(start).success || !DateTime.safeParse(end).success) return false;
+  const diff = Date.parse(end) - Date.parse(start);
+  return allowZeroDuration ? diff >= 0 : diff > 0;
 }
+
+const EventFields = {
+  title: z.string().max(1024),
+  description: z.string().max(8192).default(''),
+  allDay: z.boolean(),
+  start: z.string(),
+  end: z.string(),
+};
 
 const EventBody = z
   .object({
     calendarId: z.string().min(1).max(300),
+    ...EventFields,
     title: z.string().trim().min(1).max(1024),
-    description: z.string().max(8192).default(''),
-    allDay: z.boolean(),
-    start: z.string(),
-    end: z.string(),
   })
   .refine((e) => hasValidEventRange(e.allDay, e.start, e.end));
 
 const EventNoteMetadata = z
-  .object({
-    title: z.string().max(1024),
-    description: z.string().max(8192).default(''),
-    allDay: z.boolean(),
-    start: z.string(),
-    end: z.string(),
-  })
-  .refine((e) => hasValidEventRange(e.allDay, e.start, e.end));
+  .object(EventFields)
+  .refine((e) => hasValidEventRange(e.allDay, e.start, e.end, true));
 
 const EventNoteBody = z.object({
   calendarId: z.string().trim().min(1).max(300),
   timeZone: z.string().trim().min(1).max(100).optional(),
-  title: z.unknown().optional(),
-  description: z.unknown().optional(),
-  allDay: z.unknown().optional(),
-  start: z.unknown().optional(),
-  end: z.unknown().optional(),
+  title: EventFields.title.optional(),
+  description: z.string().max(8192).optional(),
+  allDay: EventFields.allDay.optional(),
+  start: EventFields.start.optional(),
+  end: EventFields.end.optional(),
 });
 
 function handleGoogleError(c: Context, err: unknown) {
@@ -180,60 +185,35 @@ export function registerCalendarRoutes(
     if (!eventId || !parsed.success) return c.json({ error: 'invalid_request' }, 400);
     const { calendarId, timeZone, title, description, allDay, start, end } = parsed.data;
 
-    const existingPath = indexer.findNoteByEvent(eventId, calendarId);
-    if (existingPath) {
-      try {
-        const note = readNote(vaultDir, existingPath);
-        return c.json({ path: note.path, created: false, note });
-      } catch (err) {
-        if (!(err instanceof NotFoundError)) throw err;
-        indexer.removeFile(existingPath);
-      }
-    }
-
-    const hasInlineMetadata =
-      title !== undefined ||
-      description !== undefined ||
-      allDay !== undefined ||
-      start !== undefined ||
-      end !== undefined;
-
-    let event: CalendarEvent;
+    const hasInlineMetadata = [title, description, allDay, start, end].some((v) => v !== undefined);
+    let inlineEvent: CalendarEvent | null = null;
     if (hasInlineMetadata) {
       const meta = EventNoteMetadata.safeParse({ title, description, allDay, start, end });
       if (!meta.success) return c.json({ error: 'invalid_request' }, 400);
-      event = {
+      inlineEvent = {
         id: eventId,
         calendarId,
-        title: meta.data.title.trim() || '(sem título)',
+        title: meta.data.title,
         description: meta.data.description,
         allDay: meta.data.allDay,
         start: meta.data.start,
         end: meta.data.end,
         recurring: false,
       };
-    } else {
-      try {
-        event = await calendar.getEvent(calendarId, eventId);
-      } catch (err) {
-        return handleGoogleError(c, err);
-      }
     }
 
-    const targetPath = buildEventNotePath(event, timeZone, (relPath) =>
-      existsSync(resolveVaultPath(vaultDir, relPath)),
-    );
-    const content = renderEventNote(event, timeZone);
-    const saved = writeNote(vaultDir, targetPath, content, null);
-    indexer.indexFile(saved.path);
-
-    return c.json(
-      {
-        path: saved.path,
-        created: true,
-        note: { path: saved.path, content, hash: saved.hash, mtimeMs: saved.mtimeMs },
-      },
-      201,
-    );
+    try {
+      const result = await openOrCreateEventNote({
+        vaultDir,
+        indexer,
+        eventId,
+        calendarId,
+        timeZone,
+        loadEvent: async () => inlineEvent ?? calendar.getEvent(calendarId, eventId),
+      });
+      return c.json(result, result.created ? 201 : 200);
+    } catch (err) {
+      return handleGoogleError(c, err);
+    }
   });
 }

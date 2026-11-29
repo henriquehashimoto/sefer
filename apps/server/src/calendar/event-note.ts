@@ -1,10 +1,20 @@
+import { existsSync } from 'node:fs';
+import type { Indexer } from '../index/indexer.ts';
+import {
+  type NoteFile,
+  NotFoundError,
+  readNote,
+  resolveVaultPath,
+  writeNote,
+} from '../vault/service.ts';
 import type { CalendarEvent } from './service.ts';
 
 const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 const MAX_TITLE_LEN = 100;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: remove caracteres de controle de nomes de arquivo
 const INVALID_FILENAME_CHARS_RE = /[\\/:*?"<>|\x00-\x1f\x7f]/g;
-const SAFE_YAML_BARE_RE = /^[A-Za-z0-9_.@+-]+$/;
+const SAFE_YAML_BARE_RE = /^[A-Za-z0-9_][A-Za-z0-9_.@+-]*$/;
+const YAML_RESERVED_RE = /^(true|false|null|~)$/i;
 
 export function resolveTimeZone(timeZone?: string): string {
   const candidate = timeZone?.trim();
@@ -17,31 +27,30 @@ export function resolveTimeZone(timeZone?: string): string {
   }
 }
 
-function formatDateInTimeZone(iso: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date(iso));
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${get('year')}-${get('month')}-${get('day')}`;
-}
-
-function formatTimeInTimeZone(iso: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(iso));
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${get('hour')}:${get('minute')}`;
+function formatParts(iso: string, timeZone: string, options: Intl.DateTimeFormatOptions) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, ...options }).formatToParts(
+    new Date(iso),
+  );
+  return (type: string) => parts.find((p) => p.type === type)?.value ?? '';
 }
 
 function extractEventDate(event: CalendarEvent, timeZone: string): string {
   if (event.allDay) return event.start.slice(0, 10);
-  return formatDateInTimeZone(event.start, timeZone);
+  const get = formatParts(event.start, timeZone, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function formatTimeInTimeZone(iso: string, timeZone: string): string {
+  const get = formatParts(iso, timeZone, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return `${get('hour')}:${get('minute')}`;
 }
 
 function sanitizeEventTitle(title: string): string {
@@ -57,7 +66,11 @@ function sanitizeEventTitle(title: string): string {
 
 function formatYamlScalar(value: string): string {
   const singleLine = value.replace(/[\r\n]+/g, ' ').trim();
-  if (singleLine && SAFE_YAML_BARE_RE.test(singleLine)) return singleLine;
+  if (singleLine && SAFE_YAML_BARE_RE.test(singleLine) && !YAML_RESERVED_RE.test(singleLine)) {
+    return singleLine;
+  }
+  if (!singleLine.includes("'")) return `'${singleLine}'`;
+  if (!singleLine.includes('"') && !singleLine.includes('\\')) return `"${singleLine}"`;
   return JSON.stringify(singleLine);
 }
 
@@ -107,4 +120,65 @@ export function renderEventNote(event: CalendarEvent, timeZone?: string): string
 
   lines.push('', '## Notas', '', '');
   return lines.join('\n');
+}
+
+export type EventNoteResult = {
+  path: string;
+  created: boolean;
+  note: NoteFile;
+};
+
+function findExistingNote(
+  vaultDir: string,
+  indexer: Indexer,
+  eventId: string,
+  calendarId: string,
+): NoteFile | null {
+  const existingPath = indexer.findNoteByEvent(eventId, calendarId);
+  if (!existingPath) return null;
+  try {
+    return readNote(vaultDir, existingPath);
+  } catch (err) {
+    if (!(err instanceof NotFoundError)) throw err;
+    indexer.removeFile(existingPath);
+    return null;
+  }
+}
+
+export async function openOrCreateEventNote({
+  vaultDir,
+  indexer,
+  eventId,
+  calendarId,
+  timeZone,
+  loadEvent,
+}: {
+  vaultDir: string;
+  indexer: Indexer;
+  eventId: string;
+  calendarId: string;
+  timeZone?: string;
+  loadEvent: () => Promise<CalendarEvent>;
+}): Promise<EventNoteResult> {
+  const existing = findExistingNote(vaultDir, indexer, eventId, calendarId);
+  if (existing) return { path: existing.path, created: false, note: existing };
+
+  const event = await loadEvent();
+
+  // Recheca após o await para evitar duplicatas em chamadas simultâneas para o mesmo evento.
+  const raced = findExistingNote(vaultDir, indexer, eventId, calendarId);
+  if (raced) return { path: raced.path, created: false, note: raced };
+
+  const targetPath = buildEventNotePath(event, timeZone, (relPath) =>
+    existsSync(resolveVaultPath(vaultDir, relPath)),
+  );
+  const content = renderEventNote(event, timeZone);
+  const saved = writeNote(vaultDir, targetPath, content, null);
+  indexer.indexFile(saved.path);
+
+  return {
+    path: saved.path,
+    created: true,
+    note: { path: saved.path, content, hash: saved.hash, mtimeMs: saved.mtimeMs },
+  };
 }
