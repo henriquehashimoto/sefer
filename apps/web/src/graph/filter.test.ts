@@ -19,6 +19,7 @@ const SAMPLE: GraphData = {
       tags: ['sefer', 'dica'],
       exists: true,
       degree: 2,
+      eventId: null,
     },
     {
       id: 'Projetos/Sefer.md',
@@ -28,6 +29,7 @@ const SAMPLE: GraphData = {
       tags: ['sefer/v2', 'projeto'],
       exists: true,
       degree: 1,
+      eventId: null,
     },
     {
       id: 'Receitas/Pao.md',
@@ -37,6 +39,7 @@ const SAMPLE: GraphData = {
       tags: ['culinaria'],
       exists: true,
       degree: 0,
+      eventId: null,
     },
     {
       id: 'LigadaSoAFantasma.md',
@@ -46,6 +49,7 @@ const SAMPLE: GraphData = {
       tags: [],
       exists: true,
       degree: 1,
+      eventId: null,
     },
     {
       id: 'unresolved:ideia futura',
@@ -55,6 +59,7 @@ const SAMPLE: GraphData = {
       tags: [],
       exists: false,
       degree: 1,
+      eventId: null,
     },
   ],
   edges: [
@@ -100,7 +105,7 @@ test('extractFolders e extractGraphTags retornam listas ordenadas e únicas', ()
 });
 
 test('resolveNodeColor aplica tag: (com espaço), #tag, path:, texto livre só em título/caminho e precedência', () => {
-  const defaults = { nodeDefault: '#666', nodeUnresolved: '#aaa' };
+  const defaults = { nodeDefault: '#666', nodeUnresolved: '#aaa', nodeEvent: '#0f766e' };
   const groups: ColorGroup[] = [
     { id: '1', query: 'path:Projetos', color: '#111111' },
     { id: '2', query: 'tag: sefer', color: '#222222' },
@@ -126,4 +131,84 @@ test('resolveNodeColor aplica tag: (com espaço), #tag, path:, texto livre só e
 
   expect(resolveNodeColor(byId('Bem-vindo.md'), [], defaults)).toBe('#666');
   expect(resolveNodeColor(byId('unresolved:ideia futura'), [], defaults)).toBe('#aaa');
+});
+
+test('filterGraph oculta notas de eventos e limpa arestas quando showEventNotes é false', () => {
+  const eventNode: GraphNode = {
+    id: 'Eventos/2026-11-28 - Reuniao.md',
+    label: 'Reunião',
+    path: 'Eventos/2026-11-28 - Reuniao.md',
+    folder: 'Eventos',
+    tags: [],
+    exists: true,
+    degree: 1,
+    eventId: 'reuniao',
+  };
+  const dailyNode: GraphNode = {
+    id: 'Daily/2026-11-28.md',
+    label: '2026-11-28',
+    path: 'Daily/2026-11-28.md',
+    folder: 'Daily',
+    tags: [],
+    exists: true,
+    degree: 1,
+    eventId: null,
+  };
+  const data: GraphData = {
+    nodes: [eventNode, dailyNode],
+    edges: [{ source: eventNode.id, target: dailyNode.id }],
+  };
+
+  expect(filterGraph(data, DEFAULT_GRAPH_FILTERS).nodes.map((n) => n.id)).toEqual([
+    eventNode.id,
+    dailyNode.id,
+  ]);
+
+  const withoutEvents = filterGraph(data, { ...DEFAULT_GRAPH_FILTERS, showEventNotes: false });
+  expect(withoutEvents.nodes.map((n) => n.id)).toEqual([dailyNode.id]);
+  expect(withoutEvents.edges).toEqual([]);
+
+  const withoutEventsOrOrphans = filterGraph(data, {
+    ...DEFAULT_GRAPH_FILTERS,
+    showEventNotes: false,
+    showOrphans: false,
+  });
+  expect(withoutEventsOrOrphans.nodes).toEqual([]);
+  expect(withoutEventsOrOrphans.edges).toEqual([]);
+});
+
+test('resolveNodeColor usa nodeEvent por padrão e respeita precedência de grupos com type:event', () => {
+  const defaults = { nodeDefault: '#666', nodeUnresolved: '#aaa', nodeEvent: '#0f766e' };
+  const eventNode: GraphNode = {
+    id: 'Eventos/2026-11-28 - Reuniao.md',
+    label: 'Reunião',
+    path: 'Eventos/2026-11-28 - Reuniao.md',
+    folder: 'Eventos',
+    tags: ['trabalho'],
+    exists: true,
+    degree: 1,
+    eventId: 'reuniao',
+  };
+  const normalNode = SAMPLE.nodes[0] as GraphNode;
+
+  expect(resolveNodeColor(eventNode, [], defaults)).toBe('#0f766e');
+  expect(
+    resolveNodeColor(normalNode, [{ id: '1', query: 'type:event', color: '#be123c' }], defaults),
+  ).toBe('#666');
+  expect(
+    resolveNodeColor(eventNode, [{ id: '1', query: 'type:event', color: '#be123c' }], defaults),
+  ).toBe('#be123c');
+  expect(
+    resolveNodeColor(eventNode, [{ id: '1', query: 'type: event', color: '#be123c' }], defaults),
+  ).toBe('#be123c');
+  expect(
+    resolveNodeColor(
+      eventNode,
+      [
+        { id: '1', query: 'tag:trabalho', color: '#1d4ed8' },
+        { id: '2', query: 'type:event', color: '#be123c' },
+      ],
+      defaults,
+    ),
+  ).toBe('#1d4ed8');
 });

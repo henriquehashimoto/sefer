@@ -314,6 +314,16 @@ export function GlobalGraphView({
                 />
                 Mostrar notas não criadas
               </label>
+
+              <label className="flex cursor-pointer items-center gap-2 text-fg">
+                <input
+                  type="checkbox"
+                  checked={filters.showEventNotes}
+                  onChange={(e) => setFilters((f) => ({ ...f, showEventNotes: e.target.checked }))}
+                  className="accent-accent"
+                />
+                Mostrar notas de eventos
+              </label>
             </section>
 
             {/* Seção Grupos de cores */}
@@ -332,8 +342,9 @@ export function GlobalGraphView({
 
               {groups.length === 0 ? (
                 <p className="text-[11px] text-muted">
-                  Use regras como <code className="font-mono">tag:sefer</code> ou{' '}
-                  <code className="font-mono">path:Projetos</code> para colorir grupos.
+                  Use regras como <code className="font-mono">tag:sefer</code>,{' '}
+                  <code className="font-mono">path:Projetos</code> ou{' '}
+                  <code className="font-mono">type:event</code> para colorir grupos.
                 </p>
               ) : (
                 <ul className="space-y-2">

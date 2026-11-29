@@ -55,6 +55,7 @@ export type GraphNode = {
   tags: string[];
   exists: boolean;
   degree: number;
+  eventId: string | null;
 };
 
 export type GraphEdge = {

@@ -95,9 +95,11 @@ export function GraphCanvas({
         size: nodeRadius(node.degree, isFocused, compact),
         color: isFocused
           ? palette.nodeAccent
-          : node.exists
-            ? palette.nodeDefault
-            : palette.nodeUnresolved,
+          : node.eventId !== null
+            ? palette.nodeEvent
+            : node.exists
+              ? palette.nodeDefault
+              : palette.nodeUnresolved,
       });
     });
 

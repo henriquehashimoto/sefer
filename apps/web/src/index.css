@@ -68,6 +68,7 @@
   --graph-node: var(--text-muted);
   --graph-node-unresolved: var(--text-faint);
   --graph-node-focused: var(--interactive-accent);
+  --graph-node-event: #0f766e;
   --graph-line: var(--background-modifier-border);
   --graph-text: var(--text-normal);
 
@@ -94,6 +95,7 @@
   --interactive-accent-hover: #e1ad74;
   --text-accent: #d29a5f;
   --text-accent-hover: #e1ad74;
+  --graph-node-event: #2dd4bf;
   color-scheme: dark;
 }
 

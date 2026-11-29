@@ -13,7 +13,7 @@ vi.mock('./GraphCanvas.tsx', () => ({
     data: GraphData;
     getNodeColor?: (
       node: GraphNode,
-      palette: { nodeDefault: string; nodeUnresolved: string },
+      palette: { nodeDefault: string; nodeUnresolved: string; nodeEvent: string },
     ) => string;
     onSelectNode: (node: GraphNode) => void;
     testId?: string;
@@ -24,7 +24,11 @@ vi.mock('./GraphCanvas.tsx', () => ({
           key={node.id}
           type="button"
           data-node-color={
-            getNodeColor?.(node, { nodeDefault: '#666', nodeUnresolved: '#aaa' }) ?? ''
+            getNodeColor?.(node, {
+              nodeDefault: '#666',
+              nodeUnresolved: '#aaa',
+              nodeEvent: '#0f766e',
+            }) ?? ''
           }
           onClick={() => onSelectNode(node)}
         >
@@ -52,6 +56,7 @@ const GRAPH_PAYLOAD: GraphData = {
       tags: ['sefer'],
       exists: true,
       degree: 1,
+      eventId: null,
     },
     {
       id: 'unresolved:futuro',
@@ -61,6 +66,7 @@ const GRAPH_PAYLOAD: GraphData = {
       tags: [],
       exists: false,
       degree: 1,
+      eventId: null,
     },
   ],
   edges: [{ source: 'Bem-vindo.md', target: 'unresolved:futuro' }],

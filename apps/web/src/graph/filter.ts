@@ -6,6 +6,7 @@ export type GraphFilters = {
   tag: string;
   showOrphans: boolean;
   showUnresolved: boolean;
+  showEventNotes: boolean;
 };
 
 export type ColorGroup = {
@@ -20,6 +21,7 @@ export const DEFAULT_GRAPH_FILTERS: GraphFilters = {
   tag: '',
   showOrphans: true,
   showUnresolved: true,
+  showEventNotes: true,
 };
 
 export const GROUP_COLOR_PRESETS = [
@@ -67,6 +69,10 @@ export function matchesGroupRule(node: GraphNode, rawQuery: string): boolean {
   const trimmed = rawQuery.trim();
   if (!trimmed) return false;
 
+  if (trimmed.toLowerCase().startsWith('type:')) {
+    const kind = normalize(trimmed.slice(5).trim());
+    return kind === 'event' && node.eventId !== null;
+  }
   if (trimmed.toLowerCase().startsWith('tag:')) {
     return hasTag(node, trimmed.slice(4));
   }
@@ -88,6 +94,7 @@ export function filterGraph(data: GraphData, filters: GraphFilters): GraphData {
 
   const candidateNodes = data.nodes.filter((node) => {
     if (!filters.showUnresolved && !node.exists) return false;
+    if (!filters.showEventNotes && node.eventId !== null) return false;
     if (filters.folder && !inFolder(node, filters.folder)) return false;
     if (filters.tag && !hasTag(node, filters.tag)) return false;
     if (q) {
@@ -121,13 +128,14 @@ export function filterGraph(data: GraphData, filters: GraphFilters): GraphData {
 export function resolveNodeColor(
   node: GraphNode,
   groups: readonly ColorGroup[],
-  defaults: { nodeDefault: string; nodeUnresolved: string },
+  defaults: { nodeDefault: string; nodeUnresolved: string; nodeEvent: string },
 ): string {
   for (const group of groups) {
     if (matchesGroupRule(node, group.query)) {
       return group.color;
     }
   }
+  if (node.eventId !== null) return defaults.nodeEvent;
   return node.exists ? defaults.nodeDefault : defaults.nodeUnresolved;
 }
 

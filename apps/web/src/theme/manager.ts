@@ -89,6 +89,7 @@ export type GraphPalette = {
   nodeDefault: string;
   nodeUnresolved: string;
   nodeAccent: string;
+  nodeEvent: string;
   nodeDim: string;
   edgeDefault: string;
   edgeHighlight: string;
@@ -105,6 +106,7 @@ export function readGraphPalette(
     nodeDefault: pick('--graph-node', pick('--text-muted', '#7a7368')),
     nodeUnresolved: pick('--graph-node-unresolved', pick('--text-faint', '#a1998c')),
     nodeAccent: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
+    nodeEvent: pick('--graph-node-event', '#0f766e'),
     nodeDim: pick('--background-modifier-border', '#e2dccf'),
     edgeDefault: pick('--graph-line', pick('--background-modifier-border', '#e2dccf')),
     edgeHighlight: pick('--graph-node-focused', pick('--interactive-accent', '#8c5a2b')),
