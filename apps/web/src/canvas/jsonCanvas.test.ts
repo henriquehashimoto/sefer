@@ -109,3 +109,22 @@ test('adicionar nota cria nó file com o caminho do vault', () => {
   const out = JSON.parse(fromFlow(doc, [created], []));
   expect(out.nodes[0]).toMatchObject({ type: 'file', file: 'Ideias/Fluxo.md', x: 1, y: 2 });
 });
+
+test('seta sem lados no arquivo continua sem lados depois de salvar', () => {
+  const doc = parseCanvas(
+    JSON.stringify({
+      nodes: [
+        { id: 'a', type: 'text', text: '', x: 0, y: 0, width: 10, height: 10 },
+        { id: 'b', type: 'text', text: '', x: 50, y: 0, width: 10, height: 10 },
+      ],
+      edges: [{ id: 'e', fromNode: 'a', toNode: 'b' }],
+    }),
+  );
+  const { nodes, edges } = toFlow(doc);
+  expect(edges[0]).toMatchObject({ sourceHandle: 'right', targetHandle: 'left' });
+  expect(JSON.parse(fromFlow(doc, nodes, edges)).edges[0]).toEqual({
+    id: 'e',
+    fromNode: 'a',
+    toNode: 'b',
+  });
+});

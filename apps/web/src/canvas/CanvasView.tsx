@@ -66,7 +66,7 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
   const conflictRef = useRef(false);
   const pendingRef = useRef<string | null>(null);
 
-  const save = useCallback(
+  const write = useCallback(
     async (content: string) => {
       if (conflictRef.current) return;
       pendingRef.current = null;
@@ -90,6 +90,16 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
       }
     },
     [path],
+  );
+
+  // Fila: um PUT por vez, cada um com o hash devolvido pelo anterior (senão vira falso conflito).
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const save = useCallback(
+    (content: string) => {
+      queueRef.current = queueRef.current.then(() => write(content));
+      return queueRef.current;
+    },
+    [write],
   );
 
   useEffect(() => {

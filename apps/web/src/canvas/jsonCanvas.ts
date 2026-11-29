@@ -63,6 +63,9 @@ export function newEdge(
   c: Pick<Connection, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>,
 ): FlowEdge {
   const raw: CanvasEdgeRaw = { id: newId(), fromNode: c.source, toNode: c.target };
+  // Os lados escolhidos entram no arquivo; setas antigas sem lados não são alteradas ao salvar.
+  if (c.sourceHandle) raw.fromSide = c.sourceHandle;
+  if (c.targetHandle) raw.toSide = c.targetHandle;
   return {
     id: raw.id,
     source: c.source,
@@ -128,8 +131,6 @@ export function fromFlow(doc: CanvasDoc, nodes: FlowNode[], edges: FlowEdge[]): 
         id: e.id,
         fromNode: e.source,
         toNode: e.target,
-        ...(e.sourceHandle && { fromSide: e.sourceHandle }),
-        ...(e.targetHandle && { toSide: e.targetHandle }),
       })),
   };
   return JSON.stringify(out, null, '\t');

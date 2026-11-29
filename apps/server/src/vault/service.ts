@@ -86,7 +86,7 @@ export function listTree(vaultDir: string, relDir = ''): TreeNode[] {
   return [...folders, ...files];
 }
 
-export function listMarkdownFiles(vaultDir: string, relDir = '', ext = '.md'): string[] {
+export function listFilesByExt(vaultDir: string, relDir: string, ext: string): string[] {
   const absDir = relDir ? resolveVaultPath(vaultDir, relDir) : vaultDir;
   if (!existsSync(absDir)) return [];
   const out: string[] = [];
@@ -96,7 +96,7 @@ export function listMarkdownFiles(vaultDir: string, relDir = '', ext = '.md'): s
     const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       if (!relDir && IGNORED_VAULT_DIRS.has(entry.name)) continue;
-      out.push(...listMarkdownFiles(vaultDir, childRel, ext));
+      out.push(...listFilesByExt(vaultDir, childRel, ext));
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith(ext)) {
       out.push(childRel);
     }
@@ -104,6 +104,9 @@ export function listMarkdownFiles(vaultDir: string, relDir = '', ext = '.md'): s
 
   return out.sort((a, b) => COLLATOR.compare(a, b));
 }
+
+export const listMarkdownFiles = (vaultDir: string, relDir = '') =>
+  listFilesByExt(vaultDir, relDir, '.md');
 
 export function readNote(
   vaultDir: string,
@@ -247,7 +250,7 @@ export function renameNote(
   }
 
   const updatedCanvases: string[] = [];
-  for (const canvasRel of listMarkdownFiles(vaultDir, '', '.canvas')) {
+  for (const canvasRel of listFilesByExt(vaultDir, '', '.canvas')) {
     const canvasFull = resolveVaultPath(vaultDir, canvasRel);
     const rewritten = retargetCanvas(readFileSync(canvasFull, 'utf8'), from, to);
     if (rewritten !== null) {

@@ -24,6 +24,11 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
+const canvasHash = (page: Page, file: string) =>
+  page.request
+    .get(`/api/canvas?path=${encodeURIComponent(file)}`)
+    .then(async (res) => ((await res.json()) as { hash: string }).hash);
+
 const savedCanvas = (page: Page, file: string) =>
   page.request.get(`/api/canvas?path=${encodeURIComponent(file)}`).then(async (res) => {
     if (!res.ok()) return null;
@@ -107,11 +112,16 @@ test('canvas: criar, cards de texto e de nota, seta, persistir, abrir nota, reno
     .toEqual([['file', 'text', 'text'], 'depois', '4']);
 
   // Recarregar e reabrir pela árvore
+  const hashBefore = await canvasHash(page, 'Fluxo E2E.canvas');
   await page.reload();
   await expect(page.getByTestId('markdown-editor')).toBeVisible();
   await page.getByRole('button', { name: 'Fluxo E2E', exact: true }).click();
   await expect(board.getByText('Decisão')).toBeVisible();
   await expect(board.locator('.react-flow__edge-textwrapper')).toContainText('depois');
+
+  // Só abrir (com o React Flow medindo os cards) não pode reescrever o arquivo
+  await page.waitForTimeout(1500);
+  expect(await canvasHash(page, 'Fluxo E2E.canvas')).toBe(hashBefore);
 
   // Duplo clique no card de nota abre a nota no editor
   await board.getByRole('button', { name: /Abrir nota/ }).dblclick();

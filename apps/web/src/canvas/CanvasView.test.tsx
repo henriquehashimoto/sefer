@@ -141,3 +141,34 @@ test('Adicionar nota usa o seletor e salva um nó file', async () => {
     file: 'Ideias.md',
   });
 });
+
+test('salvamentos não se sobrepõem: o segundo PUT usa o hash devolvido pelo primeiro', async () => {
+  const user = userEvent.setup();
+  const bodies: { baseHash: string | null }[] = [];
+  const releases: (() => void)[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') {
+        return Response.json({ path: 'a.canvas', content: '{}', hash: 'h0', mtimeMs: 1 });
+      }
+      bodies.push(JSON.parse(String(init.body)));
+      const n = bodies.length;
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return Response.json({ path: 'a.canvas', hash: `h${n}`, mtimeMs: 1 });
+    }),
+  );
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  const add = await screen.findByRole('button', { name: 'Novo card de texto' });
+
+  await user.click(add);
+  await waitFor(() => expect(bodies).toHaveLength(1), { timeout: 3000 });
+  await user.click(add); // novo debounce enquanto o primeiro PUT ainda não respondeu
+  await new Promise((r) => setTimeout(r, 900));
+  expect(bodies).toHaveLength(1);
+
+  releases[0]?.();
+  await waitFor(() => expect(bodies).toHaveLength(2), { timeout: 3000 });
+  expect(bodies.map((b) => b.baseHash)).toEqual(['h0', 'h1']);
+  releases[1]?.();
+});
