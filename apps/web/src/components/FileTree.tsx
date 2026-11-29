@@ -103,28 +103,26 @@ function TreeBranch({
               )}
               <span className="truncate">{label}</span>
             </button>
-            {!isCanvas && (
-              <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                <button
-                  type="button"
-                  title="Renomear nota"
-                  aria-label={`Renomear ${stripMd(node.name)}`}
-                  onClick={() => onRenameNote(node.path)}
-                  className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
-                >
-                  <Pencil size={12} />
-                </button>
-                <button
-                  type="button"
-                  title="Mover para lixeira"
-                  aria-label={`Excluir ${stripMd(node.name)}`}
-                  onClick={() => onDeleteNote(node.path)}
-                  className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            )}
+            <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+              <button
+                type="button"
+                title={isCanvas ? 'Renomear canvas' : 'Renomear nota'}
+                aria-label={`Renomear ${label}`}
+                onClick={() => onRenameNote(node.path)}
+                className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
+              >
+                <Pencil size={12} />
+              </button>
+              <button
+                type="button"
+                title="Mover para lixeira"
+                aria-label={`Excluir ${label}`}
+                onClick={() => onDeleteNote(node.path)}
+                className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
           </li>
         );
       })}

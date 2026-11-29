@@ -16,6 +16,7 @@ import {
   IGNORED_VAULT_DIRS,
   InvalidPathError,
   NotFoundError,
+  normalizeCanvasPath,
   normalizeNotePath,
   normalizeRelPath,
   resolveVaultPath,
@@ -85,7 +86,7 @@ export function listTree(vaultDir: string, relDir = ''): TreeNode[] {
   return [...folders, ...files];
 }
 
-export function listMarkdownFiles(vaultDir: string, relDir = ''): string[] {
+export function listMarkdownFiles(vaultDir: string, relDir = '', ext = '.md'): string[] {
   const absDir = relDir ? resolveVaultPath(vaultDir, relDir) : vaultDir;
   if (!existsSync(absDir)) return [];
   const out: string[] = [];
@@ -95,8 +96,8 @@ export function listMarkdownFiles(vaultDir: string, relDir = ''): string[] {
     const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       if (!relDir && IGNORED_VAULT_DIRS.has(entry.name)) continue;
-      out.push(...listMarkdownFiles(vaultDir, childRel));
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+      out.push(...listMarkdownFiles(vaultDir, childRel, ext));
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(ext)) {
       out.push(childRel);
     }
   }
@@ -156,8 +157,8 @@ export function createFolder(vaultDir: string, relPath: string): string {
   return normalized;
 }
 
-export function deleteNote(vaultDir: string, relPath: string): void {
-  const normalized = normalizeNotePath(relPath);
+export function deleteNote(vaultDir: string, relPath: string, normalize = normalizeNotePath): void {
+  const normalized = normalize(relPath);
   const full = resolveVaultPath(vaultDir, normalized);
   if (!existsSync(full) || !statSync(full).isFile()) {
     throw new NotFoundError(`nota não encontrada: ${normalized}`);
@@ -174,11 +175,47 @@ export function deleteNote(vaultDir: string, relPath: string): void {
   renameSync(full, dest);
 }
 
+// Aponta os cards de nota (nós `file`) de um canvas para o novo caminho; null se nada mudou.
+function retargetCanvas(content: string, from: string, to: string): string | null {
+  let doc: { nodes?: { type?: string; file?: string }[] };
+  try {
+    doc = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  let changed = false;
+  for (const node of doc.nodes ?? []) {
+    if (node.type === 'file' && node.file === from) {
+      node.file = to;
+      changed = true;
+    }
+  }
+  return changed ? JSON.stringify(doc, null, '\t') : null;
+}
+
+export function renameCanvas(vaultDir: string, fromPath: string, toPath: string): string {
+  const from = normalizeCanvasPath(fromPath);
+  const to = normalizeCanvasPath(toPath);
+  const fullFrom = resolveVaultPath(vaultDir, from);
+  const fullTo = resolveVaultPath(vaultDir, to);
+  if (!existsSync(fullFrom) || !statSync(fullFrom).isFile()) {
+    throw new NotFoundError(`canvas não encontrado: ${from}`);
+  }
+  if (from === to) return to;
+  if (existsSync(fullTo)) {
+    const currentContent = readFileSync(fullTo, 'utf8');
+    throw new ConflictError(currentContent, hashContent(currentContent));
+  }
+  mkdirSync(path.dirname(fullTo), { recursive: true });
+  renameSync(fullFrom, fullTo);
+  return to;
+}
+
 export function renameNote(
   vaultDir: string,
   fromPath: string,
   toPath: string,
-): { path: string; updatedPaths: string[] } {
+): { path: string; updatedPaths: string[]; updatedCanvases: string[] } {
   const from = normalizeNotePath(fromPath);
   const to = normalizeNotePath(toPath);
   const fullFrom = resolveVaultPath(vaultDir, from);
@@ -187,7 +224,7 @@ export function renameNote(
   if (!existsSync(fullFrom) || !statSync(fullFrom).isFile()) {
     throw new NotFoundError(`nota não encontrada: ${from}`);
   }
-  if (from === to) return { path: to, updatedPaths: [] };
+  if (from === to) return { path: to, updatedPaths: [], updatedCanvases: [] };
   if (existsSync(fullTo)) {
     const currentContent = readFileSync(fullTo, 'utf8');
     throw new ConflictError(currentContent, hashContent(currentContent));
@@ -209,7 +246,17 @@ export function renameNote(
     }
   }
 
-  return { path: to, updatedPaths };
+  const updatedCanvases: string[] = [];
+  for (const canvasRel of listMarkdownFiles(vaultDir, '', '.canvas')) {
+    const canvasFull = resolveVaultPath(vaultDir, canvasRel);
+    const rewritten = retargetCanvas(readFileSync(canvasFull, 'utf8'), from, to);
+    if (rewritten !== null) {
+      writeAtomic(canvasFull, rewritten);
+      updatedCanvases.push(canvasRel);
+    }
+  }
+
+  return { path: to, updatedPaths, updatedCanvases };
 }
 
 export function saveAttachment(

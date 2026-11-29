@@ -135,16 +135,30 @@ export const saveCanvas = (canvasPath: string, content: string, baseHash?: strin
     { method: 'PUT', body: JSON.stringify({ content, baseHash }) },
   );
 
+export const deleteCanvas = (canvasPath: string) =>
+  request<{ ok: true }>(`/api/canvas?path=${encodeURIComponent(canvasPath)}`, {
+    method: 'DELETE',
+  });
+
+export const renameCanvas = (from: string, to: string) =>
+  request<{ path: string }>('/api/canvas/rename', {
+    method: 'POST',
+    body: JSON.stringify({ from, to }),
+  });
+
 export const deleteNote = (notePath: string) =>
   request<{ ok: true }>(`/api/note?path=${encodeURIComponent(notePath)}`, {
     method: 'DELETE',
   });
 
 export const renameNote = (from: string, to: string) =>
-  request<{ path: string; updatedPaths: string[] }>('/api/notes/rename', {
-    method: 'POST',
-    body: JSON.stringify({ from, to }),
-  });
+  request<{ path: string; updatedPaths: string[]; updatedCanvases: string[] }>(
+    '/api/notes/rename',
+    {
+      method: 'POST',
+      body: JSON.stringify({ from, to }),
+    },
+  );
 
 export const createFolder = (folderPath: string) =>
   request<{ path: string }>('/api/folders', {

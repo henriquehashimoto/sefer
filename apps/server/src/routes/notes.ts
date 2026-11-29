@@ -12,6 +12,7 @@ import {
   normalizeNotePath,
   readAttachment,
   readNote,
+  renameCanvas,
   renameNote,
   saveAttachment,
   writeNote,
@@ -153,9 +154,31 @@ export function registerNoteRoutes(app: Hono, vaultDir: string, indexer: Indexer
     }
     try {
       const { content, baseHash } = parsed.data;
+      // Salvar um canvas renomeado ou excluído não pode recriá-lo no caminho antigo.
+      if (typeof baseHash === 'string')
+        readNote(vaultDir, c.req.query('path') ?? '', normalizeCanvasPath);
       return c.json(
         writeNote(vaultDir, c.req.query('path') ?? '', content, baseHash, normalizeCanvasPath),
       );
+    } catch (err) {
+      return handleVaultError(c, err);
+    }
+  });
+
+  app.delete('/api/canvas', (c) => {
+    try {
+      deleteNote(vaultDir, c.req.query('path') ?? '', normalizeCanvasPath);
+      return c.json({ ok: true });
+    } catch (err) {
+      return handleVaultError(c, err);
+    }
+  });
+
+  app.post('/api/canvas/rename', async (c) => {
+    const parsed = RenameBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    try {
+      return c.json({ path: renameCanvas(vaultDir, parsed.data.from, parsed.data.to) });
     } catch (err) {
       return handleVaultError(c, err);
     }

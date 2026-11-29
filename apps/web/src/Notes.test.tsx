@@ -121,3 +121,27 @@ test('FileTree lista canvas sem extensão e permite criar um novo', async () => 
   await user.click(screen.getByRole('button', { name: 'Novo canvas' }));
   expect(onCreateCanvas).toHaveBeenCalledOnce();
 });
+
+test('FileTree permite renomear e excluir canvas', async () => {
+  const user = userEvent.setup();
+  const onRenameNote = vi.fn();
+  const onDeleteNote = vi.fn();
+
+  render(
+    <FileTree
+      tree={[{ type: 'file', name: 'Fluxo.canvas', path: 'Fluxo.canvas' }]}
+      activePath={null}
+      onSelect={vi.fn()}
+      onCreateNote={vi.fn()}
+      onCreateCanvas={vi.fn()}
+      onCreateFolder={vi.fn()}
+      onRenameNote={onRenameNote}
+      onDeleteNote={onDeleteNote}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Renomear Fluxo' }));
+  expect(onRenameNote).toHaveBeenCalledWith('Fluxo.canvas');
+  await user.click(screen.getByRole('button', { name: 'Excluir Fluxo' }));
+  expect(onDeleteNote).toHaveBeenCalledWith('Fluxo.canvas');
+});

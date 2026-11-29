@@ -21,6 +21,7 @@ import {
   type ColorScheme,
   type CssAsset,
   createFolder,
+  deleteCanvas,
   deleteNote,
   deleteSnippet,
   deleteTheme,
@@ -39,6 +40,7 @@ import {
   logout,
   type NoteSummary,
   openDailyNote,
+  renameCanvas,
   renameNote,
   saveCanvas,
   saveDailyTemplate,
@@ -172,6 +174,8 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
 
   const [activePath, setActivePath] = useState<string | null>(null);
   const [canvasPath, setCanvasPath] = useState<string | null>(null);
+  // Muda quando o arquivo do canvas aberto é reescrito pelo servidor, para recarregá-lo.
+  const [canvasRevision, setCanvasRevision] = useState(0);
   const [linkedEvent, setLinkedEvent] = useState<LinkedEventInfo | null>(null);
   const [requestedAgenda, setRequestedAgenda] = useState<{
     date: string | null;
@@ -688,7 +692,37 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     }
   }
 
+  async function handleRenameCanvas(fromPath: string) {
+    const input = window.prompt('Novo caminho/nome do canvas:', fromPath.replace(/\.canvas$/i, ''));
+    if (!input?.trim()) return;
+    const cleaned = input.trim().replace(/^\/+/, '');
+    const toPath = isCanvasPath(cleaned) ? cleaned : `${cleaned}.canvas`;
+    if (toPath === fromPath) return;
+    try {
+      const res = await renameCanvas(fromPath, toPath);
+      await refreshMetadata(activePathRef.current);
+      if (canvasPath === fromPath) setCanvasPath(res.path);
+    } catch {
+      showToast('Não foi possível renomear o canvas.');
+    }
+  }
+
+  async function handleDeleteCanvas(targetPath: string) {
+    if (!window.confirm(`Mover "${targetPath}" para a lixeira (.trash)?`)) return;
+    try {
+      await deleteCanvas(targetPath);
+      await refreshMetadata(activePathRef.current);
+      if (canvasPath === targetPath) {
+        setCanvasPath(null);
+        setMainView('notes');
+      }
+    } catch {
+      showToast('Não foi possível excluir o canvas.');
+    }
+  }
+
   async function handleRenameNote(fromPath: string) {
+    if (isCanvasPath(fromPath)) return handleRenameCanvas(fromPath);
     const suggested = fromPath.replace(/\.md$/i, '');
     const input = window.prompt('Novo caminho/nome da nota:', suggested);
     if (!input?.trim()) return;
@@ -703,15 +737,19 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       if (activePathRef.current === fromPath) {
         await openNote(res.path, false);
       }
-      if (res.updatedPaths.length > 0) {
-        showToast(`Links atualizados em ${res.updatedPaths.length} nota(s).`);
-      }
+      if (canvasPath && res.updatedCanvases.includes(canvasPath)) setCanvasRevision((r) => r + 1);
+      const parts = [
+        res.updatedPaths.length > 0 && `${res.updatedPaths.length} nota(s)`,
+        res.updatedCanvases.length > 0 && `${res.updatedCanvases.length} canvas`,
+      ].filter(Boolean);
+      if (parts.length > 0) showToast(`Links atualizados em ${parts.join(' e ')}.`);
     } catch {
       showToast('Não foi possível renomear a nota.');
     }
   }
 
   async function handleDeleteNote(targetPath: string) {
+    if (isCanvasPath(targetPath)) return handleDeleteCanvas(targetPath);
     if (!window.confirm(`Mover "${targetPath}" para a lixeira (.trash)?`)) return;
     try {
       await deleteNote(targetPath);
@@ -1076,7 +1114,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
           </>
         ) : mainView === 'canvas' && canvasPath ? (
           <CanvasView
-            key={canvasPath}
+            key={`${canvasPath}#${canvasRevision}`}
             path={canvasPath}
             notes={notes}
             onOpenNote={(p) => void openNote(p)}
