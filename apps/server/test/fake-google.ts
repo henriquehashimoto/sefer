@@ -167,6 +167,11 @@ export function createFakeGoogle({ now = Date.now } = {}) {
     const items = list.filter((e) => timeOf(e.end) > min && timeOf(e.start) < max);
     return c.json({ items });
   });
+  api.get('/calendars/:cal/events/:id', (c) => {
+    const event = eventsOf(c.req.param('cal'))?.find((e) => e.id === c.req.param('id'));
+    if (!event) return c.json({ error: { message: 'not found' } }, 404);
+    return c.json(event);
+  });
   api.post('/calendars/:cal/events', async (c) => {
     const list = eventsOf(c.req.param('cal'));
     if (!list) return c.json({ error: { message: 'not found' } }, 404);
