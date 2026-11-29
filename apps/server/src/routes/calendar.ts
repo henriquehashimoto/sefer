@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { type Calendar, type CalendarEvent, createCalendarService } from '../calendar/service.ts';
+import { createCalendarService } from '../calendar/service.ts';
 import {
   type GoogleClient,
   GoogleNotConfiguredError,
@@ -9,8 +9,6 @@ import {
   GoogleRequestError,
   GoogleUnavailableError,
 } from '../google/service.ts';
-
-export type { Calendar, CalendarEvent };
 
 const WindowQuery = z
   .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })

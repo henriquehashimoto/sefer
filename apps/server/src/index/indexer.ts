@@ -379,11 +379,12 @@ export function createIndexer(db: Db, vaultDir: string): Indexer {
     if (rows.length === 0) return null;
 
     rows.sort((a, b) => compareByShortestPath(a.path, b.path));
-    if (calendarId) {
+    const cleanCalendarId = calendarId?.trim();
+    if (cleanCalendarId) {
       const match = rows.find((row) => {
         try {
           const fm = JSON.parse(row.frontmatter_json) as Record<string, string | string[]>;
-          return extractFrontmatterString(fm, 'calendar') === calendarId;
+          return extractFrontmatterString(fm, 'calendar') === cleanCalendarId;
         } catch {
           return false;
         }

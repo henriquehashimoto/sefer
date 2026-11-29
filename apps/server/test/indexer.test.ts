@@ -115,6 +115,9 @@ test('indexa event: do frontmatter, resolve findNoteByEvent com desempate e exp√
   expect(indexer.findNoteByEvent('reuniao', 'pessoal')).toBe(
     'Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md',
   );
+  expect(indexer.findNoteByEvent('reuniao', '  pessoal  ')).toBe(
+    'Eventos/Duplicada/2026-11-28 - Reuniao Pessoal.md',
+  );
   expect(indexer.findNoteByEvent('reuniao', 'desconhecida')).toBe(
     'Eventos/2026-11-28 - Reuniao.md',
   );

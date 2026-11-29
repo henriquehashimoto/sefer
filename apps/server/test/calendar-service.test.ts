@@ -41,6 +41,22 @@ test('getEvent busca um evento individual no Google e repassa 404 se não existi
   );
 });
 
+test('getEvent trata evento cancelado do Google como 404 sem falhar em start/end ausentes', async () => {
+  const { google, service } = await setupService();
+  google.state.events.get(WORK_CALENDAR)?.push({
+    id: 'cancelado',
+    summary: '',
+    status: 'cancelled',
+    start: undefined as unknown as { date?: string },
+    end: undefined as unknown as { date?: string },
+  });
+
+  await expect(service.getEvent(WORK_CALENDAR, 'cancelado')).rejects.toMatchObject({
+    status: 404,
+    message: 'event_cancelled',
+  });
+});
+
 test('getEvent recorre ao cache em memória quando o Google está fora do ar e falha se não estiver em cache', async () => {
   const { google, service } = await setupService();
 

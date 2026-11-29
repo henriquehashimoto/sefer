@@ -1,4 +1,8 @@
-import { type GoogleClient, GoogleUnavailableError } from '../google/service.ts';
+import {
+  type GoogleClient,
+  GoogleRequestError,
+  GoogleUnavailableError,
+} from '../google/service.ts';
 
 type GCalendar = {
   id: string;
@@ -37,14 +41,7 @@ export type CalendarEvent = {
   recurring: boolean;
 };
 
-export type CalendarEventInput = {
-  calendarId: string;
-  title: string;
-  description: string;
-  allDay: boolean;
-  start: string;
-  end: string;
-};
+export type CalendarEventInput = Omit<CalendarEvent, 'id' | 'recurring'>;
 
 const enc = encodeURIComponent;
 const CACHED_WINDOWS = 20;
@@ -165,6 +162,9 @@ export function createCalendarService(google: GoogleClient) {
         const event = await google.api<GEvent>(
           `/calendars/${enc(calendarId)}/events/${enc(eventId)}`,
         );
+        if (event.status === 'cancelled') {
+          throw new GoogleRequestError(404, 'event_cancelled');
+        }
         return toEvent(calendarId, event);
       } catch (err) {
         if (err instanceof GoogleUnavailableError) {
