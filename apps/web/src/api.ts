@@ -126,6 +126,15 @@ export const saveNote = (notePath: string, content: string, baseHash?: string | 
     },
   );
 
+export const fetchCanvas = (canvasPath: string) =>
+  request<NoteFile>(`/api/canvas?path=${encodeURIComponent(canvasPath)}`);
+
+export const saveCanvas = (canvasPath: string, content: string, baseHash?: string | null) =>
+  request<{ path: string; hash: string; mtimeMs: number }>(
+    `/api/canvas?path=${encodeURIComponent(canvasPath)}`,
+    { method: 'PUT', body: JSON.stringify({ content, baseHash }) },
+  );
+
 export const deleteNote = (notePath: string) =>
   request<{ ok: true }>(`/api/note?path=${encodeURIComponent(notePath)}`, {
     method: 'DELETE',

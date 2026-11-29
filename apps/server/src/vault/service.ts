@@ -25,6 +25,7 @@ export {
   ConflictError,
   InvalidPathError,
   NotFoundError,
+  normalizeCanvasPath,
   normalizeNotePath,
   normalizeRelPath,
   resolveVaultPath,
@@ -74,7 +75,7 @@ export function listTree(vaultDir: string, relDir = ''): TreeNode[] {
         path: childRel,
         children: listTree(vaultDir, childRel),
       });
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+    } else if (entry.isFile() && /\.(md|canvas)$/i.test(entry.name)) {
       files.push({ type: 'file', name: entry.name, path: childRel });
     }
   }
@@ -103,8 +104,12 @@ export function listMarkdownFiles(vaultDir: string, relDir = ''): string[] {
   return out.sort((a, b) => COLLATOR.compare(a, b));
 }
 
-export function readNote(vaultDir: string, relPath: string): NoteFile {
-  const normalized = normalizeNotePath(relPath);
+export function readNote(
+  vaultDir: string,
+  relPath: string,
+  normalize = normalizeNotePath,
+): NoteFile {
+  const normalized = normalize(relPath);
   const full = resolveVaultPath(vaultDir, normalized);
   if (!existsSync(full) || !statSync(full).isFile()) {
     throw new NotFoundError(`nota não encontrada: ${normalized}`);
@@ -119,8 +124,9 @@ export function writeNote(
   relPath: string,
   content: string,
   baseHash?: string | null,
+  normalize = normalizeNotePath,
 ): { path: string; hash: string; mtimeMs: number } {
-  const normalized = normalizeNotePath(relPath);
+  const normalized = normalize(relPath);
   const full = resolveVaultPath(vaultDir, normalized);
   const exists = existsSync(full);
 

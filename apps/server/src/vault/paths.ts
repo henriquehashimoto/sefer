@@ -74,6 +74,14 @@ export function normalizeNotePath(relPath: string): string {
   return normalized;
 }
 
+export function normalizeCanvasPath(relPath: string): string {
+  const normalized = normalizeRelPath(relPath);
+  if (!normalized.toLowerCase().endsWith('.canvas')) {
+    throw new InvalidPathError('apenas arquivos .canvas são permitidos');
+  }
+  return normalized;
+}
+
 export function resolveVaultPath(vaultDir: string, relPath: string): string {
   const normalized = normalizeRelPath(relPath);
   const full = path.resolve(vaultDir, normalized);

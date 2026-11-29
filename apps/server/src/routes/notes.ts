@@ -8,6 +8,7 @@ import {
   InvalidPathError,
   listTree,
   NotFoundError,
+  normalizeCanvasPath,
   normalizeNotePath,
   readAttachment,
   readNote,
@@ -20,6 +21,33 @@ const PutNoteBody = z.object({
   content: z.string(),
   baseHash: z.string().nullable().optional(),
 });
+
+// JSON Canvas (jsoncanvas.org): valida o essencial e preserva campos desconhecidos.
+const CanvasNode = z.looseObject({
+  id: z.string().min(1),
+  type: z.enum(['text', 'file', 'link', 'group']),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+const CanvasEdge = z.looseObject({
+  id: z.string().min(1),
+  fromNode: z.string().min(1),
+  toNode: z.string().min(1),
+});
+const CanvasDoc = z.looseObject({
+  nodes: z.array(CanvasNode).optional(),
+  edges: z.array(CanvasEdge).optional(),
+});
+
+function isValidCanvas(content: string): boolean {
+  try {
+    return CanvasDoc.safeParse(JSON.parse(content)).success;
+  } catch {
+    return false;
+  }
+}
 
 const RenameBody = z.object({
   from: z.string().min(1),
@@ -105,6 +133,29 @@ export function registerNoteRoutes(app: Hono, vaultDir: string, indexer: Indexer
       const saved = writeNote(vaultDir, rawPath, parsed.data.content, parsed.data.baseHash);
       indexer.indexFile(saved.path);
       return c.json(saved);
+    } catch (err) {
+      return handleVaultError(c, err);
+    }
+  });
+
+  app.get('/api/canvas', (c) => {
+    try {
+      return c.json(readNote(vaultDir, c.req.query('path') ?? '', normalizeCanvasPath));
+    } catch (err) {
+      return handleVaultError(c, err);
+    }
+  });
+
+  app.put('/api/canvas', async (c) => {
+    const parsed = PutNoteBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success || !isValidCanvas(parsed.data.content)) {
+      return c.json({ error: 'invalid_request' }, 400);
+    }
+    try {
+      const { content, baseHash } = parsed.data;
+      return c.json(
+        writeNote(vaultDir, c.req.query('path') ?? '', content, baseHash, normalizeCanvasPath),
+      );
     } catch (err) {
       return handleVaultError(c, err);
     }
