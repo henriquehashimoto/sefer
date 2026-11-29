@@ -2,6 +2,7 @@ import { CalendarDays, Link2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Backlink } from '../api.ts';
 import { DayAgenda } from '../calendar/DayAgenda.tsx';
+import type { OpenEventNoteHandler } from '../calendar/hooks.tsx';
 import { LocalGraphWidget } from '../graph/LocalGraphWidget.tsx';
 
 type ContextTab = 'agenda' | 'backlinks';
@@ -28,6 +29,7 @@ export function ContextPanel({
   onSelect,
   onCreateNote,
   onOpenCalendar,
+  onOpenEventNote,
 }: {
   activePath: string | null;
   graphRevision: number;
@@ -36,6 +38,7 @@ export function ContextPanel({
   onSelect: (path: string) => void;
   onCreateNote: (name: string) => void;
   onOpenCalendar: () => void;
+  onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const [tab, setTab] = useState(readTab);
 
@@ -85,7 +88,11 @@ export function ContextPanel({
           aria-labelledby="context-tab-agenda"
           className="flex min-h-0 flex-1 flex-col"
         >
-          <DayAgenda hiddenCalendars={hiddenCalendars} onOpenCalendar={onOpenCalendar} />
+          <DayAgenda
+            hiddenCalendars={hiddenCalendars}
+            onOpenCalendar={onOpenCalendar}
+            onOpenEventNote={onOpenEventNote}
+          />
         </div>
       ) : (
         <div

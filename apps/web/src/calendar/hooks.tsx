@@ -16,14 +16,22 @@ import {
   createCalendarEvent,
   deleteCalendarEvent,
   type EventInput,
+  type EventNoteResponse,
   fetchCalendarEvents,
   fetchCalendars,
   fetchGoogleStatus,
   GOOGLE_CONNECT_URL,
   type GoogleStatus,
+  openOrCreateEventNote,
   updateCalendarEvent,
 } from '../api.ts';
-import { draftFromEvent, draftFromSelection, type EventDraft, rangeToInput } from './draft.ts';
+import {
+  draftFromEvent,
+  draftFromSelection,
+  draftToInput,
+  type EventDraft,
+  rangeToInput,
+} from './draft.ts';
 import { EventModal } from './EventModal.tsx';
 
 export type GoogleErrorHandler = (err: unknown, fallback?: string) => void;
@@ -70,12 +78,16 @@ type Range = { from: string; to: string };
  * Agendas e eventos da janela visível de um FullCalendar, com criação, edição, movimento
  * (desfeito se o Google recusar) e exclusão pelo modal de evento.
  */
+export type OpenEventNoteHandler = (result: EventNoteResponse) => Promise<void> | void;
+
 export function useEditableCalendar({
   hiddenCalendars,
   onGoogleError,
+  onOpenEventNote,
 }: {
   hiddenCalendars: string[];
   onGoogleError: GoogleErrorHandler;
+  onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -121,6 +133,7 @@ export function useEditableCalendar({
           allDay: e.allDay,
           backgroundColor: colors.get(e.calendarId),
           borderColor: colors.get(e.calendarId),
+          classNames: e.notePath ? ['sefer-event-has-note'] : [],
           extendedProps: { event: e },
         })),
     [events, hidden, colors],
@@ -159,6 +172,31 @@ export function useEditableCalendar({
       setDraft(null);
     } catch (err) {
       throw writeError(err, 'Não foi possível excluir o evento.');
+    }
+  }
+
+  async function handleOpenNote() {
+    if (!draft?.id || !onOpenEventNote) return;
+    const existing = events.find((e) => e.id === draft.id && e.calendarId === draft.calendarId);
+    const targetEvent: CalendarEvent = existing ?? {
+      id: draft.id,
+      recurring: Boolean(draft.recurring),
+      notePath: draft.notePath ?? null,
+      ...draftToInput(draft),
+    };
+    try {
+      const result = await openOrCreateEventNote(targetEvent);
+      setEvents((prev) =>
+        prev.map((e) =>
+          e.id === targetEvent.id && e.calendarId === targetEvent.calendarId
+            ? { ...e, notePath: result.path }
+            : e,
+        ),
+      );
+      setDraft(null);
+      await onOpenEventNote(result);
+    } catch (err) {
+      throw writeError(err, 'Não foi possível abrir a nota do evento.');
     }
   }
 
@@ -217,6 +255,7 @@ export function useEditableCalendar({
       calendars={calendars}
       onSave={handleSave}
       onDelete={draft.id ? handleDelete : undefined}
+      onOpenNote={draft.id && onOpenEventNote ? handleOpenNote : undefined}
       onClose={() => setDraft(null)}
     />
   );

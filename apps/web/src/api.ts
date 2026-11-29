@@ -229,9 +229,24 @@ export type CalendarEvent = {
   start: string;
   end: string;
   recurring: boolean;
+  notePath?: string | null;
 };
 
-export type EventInput = Omit<CalendarEvent, 'id' | 'recurring'>;
+export type EventInput = Omit<CalendarEvent, 'id' | 'recurring' | 'notePath'>;
+
+export type EventNoteResponse = {
+  path: string;
+  created: boolean;
+  note: NoteFile;
+};
+
+export function localTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export const fetchGoogleStatus = () => request<GoogleStatus>('/api/google/status');
 export const disconnectGoogle = () =>
@@ -257,3 +272,16 @@ export const deleteCalendarEvent = (id: string, calendarId: string) =>
     `/api/calendar/events/${encodeURIComponent(id)}?${new URLSearchParams({ calendarId })}`,
     { method: 'DELETE' },
   );
+export const openOrCreateEventNote = (event: CalendarEvent, timeZone = localTimeZone()) =>
+  request<EventNoteResponse>(`/api/calendar/events/${encodeURIComponent(event.id)}/note`, {
+    method: 'POST',
+    body: JSON.stringify({
+      calendarId: event.calendarId,
+      timeZone,
+      title: event.title,
+      description: event.description,
+      allDay: event.allDay,
+      start: event.start,
+      end: event.end,
+    }),
+  });

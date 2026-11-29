@@ -1,7 +1,11 @@
 import { CalendarDays, LogOut } from 'lucide-react';
 import { disconnectGoogle } from '../api.ts';
 import { CalendarBoard } from './CalendarBoard.tsx';
-import { connectGoogle as connect, useGoogleConnection } from './hooks.tsx';
+import {
+  connectGoogle as connect,
+  type OpenEventNoteHandler,
+  useGoogleConnection,
+} from './hooks.tsx';
 import { calendarButton as button, ErrorNotice, ReconnectNotice } from './notices.tsx';
 
 const CONNECT_ERRORS: Record<string, string> = {
@@ -15,10 +19,12 @@ export function CalendarView({
   connectError,
   hiddenCalendars,
   onHiddenCalendarsChange,
+  onOpenEventNote,
 }: {
   connectError?: string | null;
   hiddenCalendars: string[];
   onHiddenCalendarsChange: (hidden: string[]) => void;
+  onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const { status, error, setError, needsReconnect, handleGoogleError, reloadStatus } =
     useGoogleConnection(
@@ -94,6 +100,7 @@ export function CalendarView({
         hiddenCalendars={hiddenCalendars}
         onHiddenCalendarsChange={onHiddenCalendarsChange}
         onGoogleError={handleGoogleError}
+        onOpenEventNote={onOpenEventNote}
       />
     </div>
   );

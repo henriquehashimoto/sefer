@@ -5,7 +5,12 @@ import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { type GoogleErrorHandler, useEditableCalendar, useGoogleConnection } from './hooks.tsx';
+import {
+  type GoogleErrorHandler,
+  type OpenEventNoteHandler,
+  useEditableCalendar,
+  useGoogleConnection,
+} from './hooks.tsx';
 import { calendarButton, ErrorNotice, ReconnectNotice, StaleNotice } from './notices.tsx';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -21,9 +26,11 @@ const navButton = 'rounded-md p-1 text-muted hover:bg-hover hover:text-fg';
 export function DayAgenda({
   hiddenCalendars,
   onOpenCalendar,
+  onOpenEventNote,
 }: {
   hiddenCalendars: string[];
   onOpenCalendar: () => void;
+  onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const { status, error, setError, needsReconnect, handleGoogleError } = useGoogleConnection();
 
@@ -47,7 +54,11 @@ export function DayAgenda({
     <div className="flex min-h-0 flex-1 flex-col">
       {needsReconnect && <ReconnectNotice />}
       {error && <ErrorNotice message={error} onClose={() => setError(null)} />}
-      <DayGrid hiddenCalendars={hiddenCalendars} onGoogleError={handleGoogleError} />
+      <DayGrid
+        hiddenCalendars={hiddenCalendars}
+        onGoogleError={handleGoogleError}
+        onOpenEventNote={onOpenEventNote}
+      />
     </div>
   );
 }
@@ -55,13 +66,19 @@ export function DayAgenda({
 function DayGrid({
   hiddenCalendars,
   onGoogleError,
+  onOpenEventNote,
 }: {
   hiddenCalendars: string[];
   onGoogleError: GoogleErrorHandler;
+  onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const calendarRef = useRef<FullCalendar>(null);
   const [day, setDay] = useState(() => new Date());
-  const { stale, editProps, modal } = useEditableCalendar({ hiddenCalendars, onGoogleError });
+  const { stale, editProps, modal } = useEditableCalendar({
+    hiddenCalendars,
+    onGoogleError,
+    onOpenEventNote,
+  });
   const api = () => calendarRef.current?.getApi();
 
   const handleDatesSet = (arg: DatesSetArg) => {

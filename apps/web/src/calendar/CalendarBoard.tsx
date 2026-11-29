@@ -3,21 +3,28 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
-import { type GoogleErrorHandler, useEditableCalendar } from './hooks.tsx';
+import {
+  type GoogleErrorHandler,
+  type OpenEventNoteHandler,
+  useEditableCalendar,
+} from './hooks.tsx';
 import { StaleNotice } from './notices.tsx';
 
 export function CalendarBoard({
   hiddenCalendars,
   onHiddenCalendarsChange,
   onGoogleError,
+  onOpenEventNote,
 }: {
   hiddenCalendars: string[];
   onHiddenCalendarsChange: (hidden: string[]) => void;
   onGoogleError: GoogleErrorHandler;
+  onOpenEventNote?: OpenEventNoteHandler;
 }) {
   const { calendars, stale, editProps, modal } = useEditableCalendar({
     hiddenCalendars,
     onGoogleError,
+    onOpenEventNote,
   });
 
   function toggle(calendarId: string) {

@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { Calendar } from '../api.ts';
-import { draftFromSelection } from './draft.ts';
+import type { Calendar, CalendarEvent } from '../api.ts';
+import { draftFromEvent, draftFromSelection } from './draft.ts';
 import { EventModal } from './EventModal.tsx';
 
 afterEach(cleanup);
@@ -72,4 +72,87 @@ test('dia inteiro mostra o fim inclusivo e envia o fim exclusivo', async () => {
     start: '2026-12-01',
     end: '2026-12-03',
   });
+});
+
+const EXISTING_EVENT: CalendarEvent = {
+  id: 'reuniao',
+  calendarId: 'trabalho',
+  title: 'Reunião de equipe',
+  description: 'Pauta semanal',
+  allDay: false,
+  start: '2026-11-30T10:00:00-03:00',
+  end: '2026-11-30T11:00:00-03:00',
+  recurring: false,
+  notePath: null,
+};
+
+test('botão de nota aparece apenas para evento existente e alterna entre Criar nota e Abrir nota', async () => {
+  const user = userEvent.setup();
+  const onOpenNote = vi.fn().mockResolvedValue(undefined);
+
+  // Novo evento: não exibe botão de nota
+  const newDraft = draftFromSelection(
+    new Date(2026, 10, 30, 14),
+    new Date(2026, 10, 30, 15),
+    false,
+    'eu@example.com',
+  );
+  const { rerender } = render(
+    <EventModal
+      draft={newDraft}
+      calendars={calendars}
+      onSave={vi.fn().mockResolvedValue(undefined)}
+      onOpenNote={onOpenNote}
+      onClose={() => {}}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Criar nota' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Abrir nota' })).toBeNull();
+
+  // Evento existente sem notePath: exibe "Criar nota"
+  rerender(
+    <EventModal
+      draft={draftFromEvent(EXISTING_EVENT)}
+      calendars={calendars}
+      onSave={vi.fn().mockResolvedValue(undefined)}
+      onOpenNote={onOpenNote}
+      onClose={() => {}}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Criar nota' }));
+  expect(onOpenNote).toHaveBeenCalledTimes(1);
+
+  // Evento existente com notePath: exibe "Abrir nota"
+  rerender(
+    <EventModal
+      draft={draftFromEvent({
+        ...EXISTING_EVENT,
+        notePath: 'Eventos/2026-11-30 - Reunião de equipe.md',
+      })}
+      calendars={calendars}
+      onSave={vi.fn().mockResolvedValue(undefined)}
+      onOpenNote={onOpenNote}
+      onClose={() => {}}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Abrir nota' }));
+  expect(onOpenNote).toHaveBeenCalledTimes(2);
+});
+
+test('exibe alerta quando abrir ou criar nota do evento falha', async () => {
+  const user = userEvent.setup();
+  const onOpenNote = vi.fn().mockRejectedValue(new Error('Falha ao criar nota.'));
+
+  render(
+    <EventModal
+      draft={draftFromEvent(EXISTING_EVENT)}
+      calendars={calendars}
+      onSave={vi.fn().mockResolvedValue(undefined)}
+      onOpenNote={onOpenNote}
+      onClose={() => {}}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Criar nota' }));
+  expect(screen.getByRole('alert').textContent).toBe('Falha ao criar nota.');
 });

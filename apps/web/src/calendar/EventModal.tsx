@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { FilePlus, FileText, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Calendar, EventInput } from '../api.ts';
 import { draftToInput, type EventDraft, toggleAllDay, validateDraft } from './draft.ts';
@@ -12,18 +12,23 @@ export function EventModal({
   calendars,
   onSave,
   onDelete,
+  onOpenNote,
   onClose,
 }: {
   draft: EventDraft;
   calendars: Calendar[];
   onSave: (input: EventInput) => Promise<void>;
   onDelete?: () => Promise<void>;
+  onOpenNote?: () => Promise<void>;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [openingNote, setOpeningNote] = useState(false);
   const isEdit = Boolean(initial.id);
+  const hasNote = Boolean(initial.notePath);
+  const busy = saving || openingNote;
   const set = (patch: Partial<EventDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   useEffect(() => {
@@ -63,6 +68,21 @@ export function EventModal({
     }
   }
 
+  async function handleOpenNote() {
+    if (!onOpenNote) return;
+    setError(null);
+    setOpeningNote(true);
+    try {
+      await onOpenNote();
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message ? err.message : 'Não foi possível abrir a nota.',
+      );
+    } finally {
+      setOpeningNote(false);
+    }
+  }
+
   const inputType = draft.allDay ? 'date' : 'datetime-local';
 
   return (
@@ -80,18 +100,31 @@ export function EventModal({
         onSubmit={(e) => void handleSubmit(e)}
         className="relative z-10 w-full max-w-md space-y-4 rounded-xl border border-line bg-bg p-5 shadow-2xl"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-fg">
             {isEdit ? 'Editar evento' : 'Novo evento'}
           </h2>
-          <button
-            type="button"
-            aria-label="Fechar"
-            onClick={onClose}
-            className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"
-          >
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {isEdit && onOpenNote && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleOpenNote()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-alt px-2.5 py-1 text-xs font-medium text-fg hover:bg-hover disabled:opacity-60"
+              >
+                {hasNote ? <FileText size={13} /> : <FilePlus size={13} />}
+                <span>{hasNote ? 'Abrir nota' : 'Criar nota'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Fechar"
+              onClick={onClose}
+              className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <label className={label}>
@@ -172,7 +205,7 @@ export function EventModal({
           {onDelete && (
             <button
               type="button"
-              disabled={saving}
+              disabled={busy}
               onClick={() => void handleDelete()}
               className="mr-auto rounded-lg px-3 py-1.5 text-sm text-danger hover:bg-hover disabled:opacity-60"
             >
@@ -188,7 +221,7 @@ export function EventModal({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={busy}
             className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60"
           >
             {saving ? 'Salvando…' : 'Salvar'}

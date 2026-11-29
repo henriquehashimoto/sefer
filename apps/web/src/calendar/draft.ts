@@ -4,6 +4,7 @@ import type { CalendarEvent, EventInput } from '../api.ts';
 export type EventDraft = {
   id?: string;
   recurring?: boolean;
+  notePath?: string | null;
   calendarId: string;
   title: string;
   description: string;
@@ -53,6 +54,7 @@ export function draftFromEvent(e: CalendarEvent): EventDraft {
   const base = {
     id: e.id,
     recurring: e.recurring,
+    notePath: e.notePath ?? null,
     calendarId: e.calendarId,
     title: e.title,
     description: e.description,

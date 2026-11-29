@@ -387,3 +387,15 @@ mark {
   font-size: 1.25rem;
   text-transform: capitalize;
 }
+
+.sefer-calendar .fc .sefer-event-has-note .fc-event-title::before {
+  content: "";
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-right: 0.35rem;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.9;
+  vertical-align: middle;
+}

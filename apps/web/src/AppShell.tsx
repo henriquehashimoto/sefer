@@ -1,3 +1,4 @@
+import { parseFrontmatter } from '@sefer/markdown';
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,6 +24,7 @@ import {
   deleteNote,
   deleteSnippet,
   deleteTheme,
+  type EventNoteResponse,
   fetchBacklinks,
   fetchNote,
   fetchNotes,
@@ -111,6 +113,20 @@ function resolveTargetToPath(target: string, notes: NoteSummary[]): string | nul
 const iconButton = 'rounded-md p-2 text-muted hover:bg-hover hover:text-fg';
 // Referência estável: um [] novo a cada render recalcularia os eventos do calendário.
 const NO_HIDDEN_CALENDARS: string[] = [];
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+type LinkedEventInfo = { eventId: string; date: string | null };
+
+function extractLinkedEvent(content: string): LinkedEventInfo | null {
+  const { data } = parseFrontmatter(content);
+  const rawEvent = typeof data.event === 'string' ? data.event.trim() : '';
+  if (!rawEvent) return null;
+  const rawDate = typeof data.date === 'string' ? data.date.trim() : '';
+  return {
+    eventId: rawEvent,
+    date: ISO_DATE_RE.test(rawDate) ? rawDate : null,
+  };
+}
 
 // Retorno do OAuth do Google: o servidor redireciona para /?view=calendar[&google_error=...].
 function readOAuthReturn() {
@@ -146,6 +162,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   const [tags, setTags] = useState<TagCount[]>([]);
 
   const [activePath, setActivePath] = useState<string | null>(null);
+  const [linkedEvent, setLinkedEvent] = useState<LinkedEventInfo | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const [graphRevision, setGraphRevision] = useState(0);
   const [initialContent, setInitialContent] = useState('');
@@ -476,6 +493,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         currentContentRef.current = file.content;
         baseHashRef.current = file.hash;
         dirtyRef.current = false;
+        setLinkedEvent(extractLinkedEvent(file.content));
         setInitialContent(file.content);
         setEditorVersion((v) => v + 1);
         setSaveStatus('saved');
@@ -532,6 +550,12 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       currentContentRef.current = nextContent;
       dirtyRef.current = true;
       setSaveStatus('dirty');
+      const nextLinked = extractLinkedEvent(nextContent);
+      setLinkedEvent((prev) =>
+        prev?.eventId === nextLinked?.eventId && prev?.date === nextLinked?.date
+          ? prev
+          : nextLinked,
+      );
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         void persistCurrent();
@@ -609,6 +633,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         } else {
           setActivePath(null);
           activePathRef.current = null;
+          setLinkedEvent(null);
           setBacklinks([]);
         }
       }
@@ -627,6 +652,16 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
       await handleCreateNote(target);
     },
     [handleCreateNote, notes, openNote],
+  );
+
+  const handleOpenEventNote = useCallback(
+    async (result: EventNoteResponse) => {
+      if (result.created) {
+        await refreshMetadata(result.path);
+      }
+      await openNote(result.path);
+    },
+    [openNote, refreshMetadata],
   );
 
   async function handleResolveKeepLocal() {
@@ -648,6 +683,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     currentContentRef.current = conflict.diskContent;
     baseHashRef.current = conflict.diskHash;
     dirtyRef.current = false;
+    setLinkedEvent(extractLinkedEvent(conflict.diskContent));
     setInitialContent(conflict.diskContent);
     setEditorVersion((v) => v + 1);
     setSaveStatus('saved');
@@ -827,14 +863,32 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
               </button>
 
               {activePath ? (
-                <button
-                  type="button"
-                  title="Clique para renomear"
-                  onClick={() => void handleRenameNote(activePath)}
-                  className="truncate rounded px-1.5 py-0.5 font-medium text-fg hover:bg-hover"
-                >
-                  {activePath.replace(/\.md$/i, '')}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    title="Clique para renomear"
+                    onClick={() => void handleRenameNote(activePath)}
+                    className="truncate rounded px-1.5 py-0.5 font-medium text-fg hover:bg-hover"
+                  >
+                    {activePath.replace(/\.md$/i, '')}
+                  </button>
+                  {linkedEvent && (
+                    <button
+                      type="button"
+                      data-testid="event-note-badge"
+                      title={
+                        linkedEvent.date
+                          ? `Evento vinculado (${linkedEvent.date})`
+                          : 'Evento vinculado'
+                      }
+                      onClick={() => setMainView('calendar')}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent hover:bg-accent/20"
+                    >
+                      <CalendarDays size={12} />
+                      <span>Evento</span>
+                    </button>
+                  )}
+                </>
               ) : (
                 <span className="text-muted">Nenhuma nota aberta</span>
               )}
@@ -926,6 +980,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             connectError={oauthReturn?.error}
             hiddenCalendars={settings.hiddenCalendars ?? NO_HIDDEN_CALENDARS}
             onHiddenCalendarsChange={handleChangeHiddenCalendars}
+            onOpenEventNote={handleOpenEventNote}
           />
         )}
       </main>
@@ -941,6 +996,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             onSelect={(p) => void openNote(p)}
             onCreateNote={(name) => void handleCreateNote(name)}
             onOpenCalendar={() => setMainView('calendar')}
+            onOpenEventNote={handleOpenEventNote}
           />
         </div>
       )}
