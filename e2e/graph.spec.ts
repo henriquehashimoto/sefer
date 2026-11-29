@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { expect, type Page, test } from '@playwright/test';
 import { base32Decode, generateTotp } from '../apps/server/src/auth/totp.ts';
 import { E2E_PASSWORD, E2E_SECRET } from './constants.ts';
@@ -9,6 +10,77 @@ async function authenticate(page: Page) {
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByTestId('markdown-editor')).toBeVisible();
 }
+
+// Fração de pixels do canvas iguais ao fundo do container. Um grafo saudável é quase todo
+// fundo com alguns nós; um nó gigante pintando tudo (bug #21) dá fração perto de zero.
+async function backgroundShare(page: Page, testId: string): Promise<number> {
+  const canvas = page.getByTestId(testId);
+  const png = (await canvas.screenshot()).toString('base64');
+  const bg = await canvas.evaluate((el) => getComputedStyle(el).backgroundColor);
+  return page.evaluate(
+    async ({ png, bg }) => {
+      const [r = 0, g = 0, b = 0] = (bg.match(/\d+/g) ?? []).map(Number);
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const ctx = Object.assign(document.createElement('canvas'), {
+        width: img.width,
+        height: img.height,
+      }).getContext('2d');
+      if (!ctx) throw new Error('2d context indisponível');
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(0, 0, img.width, img.height).data;
+      let same = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const d =
+          Math.abs((px[i] ?? 0) - r) +
+          Math.abs((px[i + 1] ?? 0) - g) +
+          Math.abs((px[i + 2] ?? 0) - b);
+        if (d < 12) same++;
+      }
+      return same / (px.length / 4);
+    },
+    { png, bg },
+  );
+}
+
+async function expectGraphDrawn(page: Page, testId: string) {
+  await expect(page.getByTestId(testId)).toBeVisible();
+  // O WebGL pinta no próximo frame: repete até o canvas ter fundo e algum nó
+  await expect(async () => {
+    const share = await backgroundShare(page, testId);
+    expect(share).toBeGreaterThan(0.6);
+    expect(share).toBeLessThan(0.999);
+  }).toPass({ timeout: 5000 });
+}
+
+test('grafos local e global desenham nós em tamanho legível em cada cenário (#21)', async ({
+  page,
+}) => {
+  await authenticate(page);
+  await expectGraphDrawn(page, 'local-graph-canvas');
+
+  await page.getByRole('button', { name: 'Profundidade 3' }).click();
+  await expectGraphDrawn(page, 'local-graph-canvas');
+
+  await page.getByRole('button', { name: 'Grafo local' }).click();
+  await page.getByRole('button', { name: 'Grafo local' }).click();
+  await expectGraphDrawn(page, 'local-graph-canvas');
+
+  await page.getByRole('tab', { name: 'Agenda' }).click();
+  await page.getByRole('tab', { name: 'Backlinks' }).click();
+  await expectGraphDrawn(page, 'local-graph-canvas');
+
+  await page.getByRole('button', { name: 'Sefer', exact: true }).click();
+  await expect(page.getByTestId('markdown-editor')).toContainText('Sefer');
+  await expectGraphDrawn(page, 'local-graph-canvas');
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectGraphDrawn(page, 'local-graph-canvas');
+
+  await page.getByRole('button', { name: 'Grafo', exact: true }).click();
+  await expectGraphDrawn(page, 'global-graph-canvas');
+});
 
 test('grafo local no painel direito, grafo global, nós não criados, filtros, órfãos e grupos persistidos', async ({
   page,

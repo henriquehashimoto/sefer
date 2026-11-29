@@ -143,6 +143,8 @@ export function GraphCanvas({
           minCameraRatio: 0.15,
           maxCameraRatio: 8,
           allowInvalidContainer: true,
+          // Sigma 4 passou o padrão para "positions"; nossos tamanhos são em pixels de tela
+          itemSizesReference: 'screen',
         },
         nodeReducer: (key, display) => {
           const meta = nodeMeta.get(key);
