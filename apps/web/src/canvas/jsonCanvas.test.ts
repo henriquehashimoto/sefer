@@ -3,6 +3,7 @@ import {
   CANVAS_COLORS,
   fromFlow,
   newEdge,
+  newNoteNode,
   newTextNode,
   parseCanvas,
   setEdgeRaw,
@@ -88,4 +89,23 @@ test('limpar rótulo e cor remove os campos do arquivo', () => {
   const out = JSON.parse(fromFlow(doc, nodes, [cleared]));
   expect(out.edges[0]).not.toHaveProperty('label');
   expect(out.edges[0]).not.toHaveProperty('color');
+});
+
+test('nó de arquivo .md vira card de nota; outros arquivos ficam como placeholder', () => {
+  const doc = parseCanvas(
+    JSON.stringify({
+      nodes: [
+        { id: 'n', type: 'file', file: 'Projetos/Sefer.md', x: 0, y: 0, width: 300, height: 160 },
+        { id: 'i', type: 'file', file: 'foto.png', x: 0, y: 0, width: 300, height: 160 },
+      ],
+    }),
+  );
+  expect(toFlow(doc).nodes.map((n) => n.type)).toEqual(['note', 'other']);
+});
+
+test('adicionar nota cria nó file com o caminho do vault', () => {
+  const doc = parseCanvas('{}');
+  const created = newNoteNode('Ideias/Fluxo.md', { x: 1, y: 2 });
+  const out = JSON.parse(fromFlow(doc, [created], []));
+  expect(out.nodes[0]).toMatchObject({ type: 'file', file: 'Ideias/Fluxo.md', x: 1, y: 2 });
 });

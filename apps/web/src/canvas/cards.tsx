@@ -1,5 +1,7 @@
+import { parseFrontmatter } from '@sefer/markdown';
 import { Handle, type NodeProps, NodeResizer, Position, useReactFlow } from '@xyflow/react';
-import { useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { fetchNote } from '../api.ts';
 import type { FlowNode } from './jsonCanvas.ts';
 import { MiniMarkdown } from './MiniMarkdown.tsx';
 
@@ -14,6 +16,8 @@ function Handles() {
     </>
   );
 }
+
+export const OpenNoteContext = createContext<(path: string) => void>(() => {});
 
 const CARD = 'h-full w-full overflow-auto rounded-lg border border-line bg-bg-alt p-2';
 
@@ -73,6 +77,59 @@ export function OtherCard({ data, selected }: NodeProps<FlowNode>) {
       <p className="text-sm break-words text-fg">
         {String(raw.label ?? raw.url ?? raw.file ?? '')}
       </p>
+    </div>
+  );
+}
+
+type NotePreview = { title: string; excerpt: string } | 'missing' | null;
+
+function previewOf(path: string, content: string): { title: string; excerpt: string } {
+  const body = parseFrontmatter(content).body;
+  const heading = /^#\s+(.+)$/m.exec(body);
+  const rest = body
+    .replace(/^#\s+.+$/m, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const fallback = (path.split('/').pop() ?? path).replace(/\.md$/i, '');
+  return { title: heading?.[1]?.trim() ?? fallback, excerpt: rest.slice(0, 220) };
+}
+
+export function NoteCard({ data, selected }: NodeProps<FlowNode>) {
+  const openNote = useContext(OpenNoteContext);
+  const file = String(data.raw.file ?? '');
+  const [preview, setPreview] = useState<NotePreview>(null);
+
+  useEffect(() => {
+    setPreview(null);
+    fetchNote(file)
+      .then((note) => setPreview(previewOf(file, note.content)))
+      .catch(() => setPreview('missing'));
+  }, [file]);
+
+  const title = preview && preview !== 'missing' ? preview.title : file;
+  return (
+    <div className={CARD}>
+      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
+      <Handles />
+      {preview === 'missing' ? (
+        <p className="text-sm text-danger">Nota não encontrada</p>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Abrir nota ${title}`}
+          onDoubleClick={() => openNote(file)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') openNote(file);
+          }}
+          className="h-full w-full text-left"
+        >
+          <span className="block text-sm font-semibold text-fg">{preview ? title : '…'}</span>
+          {preview && (
+            <span className="mt-1 block text-xs break-words text-muted">{preview.excerpt}</span>
+          )}
+        </button>
+      )}
+      {preview === 'missing' && <p className="mt-1 text-xs break-all text-muted">{file}</p>}
     </div>
   );
 }

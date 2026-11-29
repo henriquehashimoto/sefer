@@ -30,7 +30,7 @@ export const CANVAS_COLORS: Record<string, string> = {
   '6': '#a882ff',
 };
 
-export type FlowNode = Node<{ raw: CanvasNodeRaw }, 'text' | 'other'>;
+export type FlowNode = Node<{ raw: CanvasNodeRaw }, 'text' | 'note' | 'other'>;
 export type FlowEdge = Edge<{ raw: CanvasEdgeRaw }>;
 
 export function parseCanvas(content: string): CanvasDoc {
@@ -40,25 +40,24 @@ export function parseCanvas(content: string): CanvasDoc {
 
 const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 
-export function newTextNode(at: { x: number; y: number }): FlowNode {
-  const raw: CanvasNodeRaw = {
-    id: newId(),
-    type: 'text',
-    text: '',
-    x: at.x,
-    y: at.y,
-    width: 240,
-    height: 100,
-  };
-  return {
-    id: raw.id,
-    type: 'text',
-    position: at,
-    width: raw.width,
-    height: raw.height,
-    data: { raw },
-  };
+function newNode(
+  type: FlowNode['type'],
+  extra: Partial<CanvasNodeRaw> & Pick<CanvasNodeRaw, 'type'>,
+  at: { x: number; y: number },
+  size: { width: number; height: number },
+): FlowNode {
+  const raw: CanvasNodeRaw = { id: newId(), x: at.x, y: at.y, ...size, ...extra };
+  return { id: raw.id, type, position: at, ...size, data: { raw } };
 }
+
+export const newTextNode = (at: { x: number; y: number }) =>
+  newNode('text', { type: 'text', text: '' }, at, { width: 240, height: 100 });
+
+export const newNoteNode = (file: string, at: { x: number; y: number }) =>
+  newNode('note', { type: 'file', file }, at, { width: 300, height: 160 });
+
+const isNoteFile = (raw: CanvasNodeRaw) =>
+  raw.type === 'file' && typeof raw.file === 'string' && /\.md$/i.test(raw.file);
 
 export function newEdge(
   c: Pick<Connection, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>,
@@ -93,7 +92,7 @@ export function toFlow(doc: CanvasDoc): { nodes: FlowNode[]; edges: FlowEdge[] }
   return {
     nodes: doc.nodes.map((raw) => ({
       id: raw.id,
-      type: raw.type === 'text' ? 'text' : 'other',
+      type: raw.type === 'text' ? 'text' : isNoteFile(raw) ? 'note' : 'other',
       position: { x: raw.x, y: raw.y },
       width: raw.width,
       height: raw.height,

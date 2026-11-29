@@ -1075,7 +1075,12 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             </div>
           </>
         ) : mainView === 'canvas' && canvasPath ? (
-          <CanvasView key={canvasPath} path={canvasPath} />
+          <CanvasView
+            key={canvasPath}
+            path={canvasPath}
+            notes={notes}
+            onOpenNote={(p) => void openNote(p)}
+          />
         ) : mainView === 'graph' ? (
           <GlobalGraphView
             groups={settings.graphGroups ?? []}

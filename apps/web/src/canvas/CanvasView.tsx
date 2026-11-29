@@ -12,11 +12,12 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Type } from 'lucide-react';
+import { FileText, Type } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, fetchCanvas, saveCanvas } from '../api.ts';
+import { ApiError, fetchCanvas, type NoteSummary, saveCanvas } from '../api.ts';
 import { ConflictModal, type ConflictState } from '../components/ConflictModal.tsx';
-import { OtherCard, TextCard } from './cards.tsx';
+import { QuickSwitcher } from '../components/QuickSwitcher.tsx';
+import { NoteCard, OpenNoteContext, OtherCard, TextCard } from './cards.tsx';
 import {
   CANVAS_COLORS,
   type CanvasDoc,
@@ -24,13 +25,14 @@ import {
   type FlowNode,
   fromFlow,
   newEdge,
+  newNoteNode,
   newTextNode,
   parseCanvas,
   setEdgeRaw,
   toFlow,
 } from './jsonCanvas.ts';
 
-const NODE_TYPES = { text: TextCard, other: OtherCard };
+const NODE_TYPES = { text: TextCard, note: NoteCard, other: OtherCard };
 const SAVE_DELAY_MS = 600;
 
 // Aparência derivada de `data.raw` (rótulo, cor): a fonte da verdade continua sendo o JSON Canvas.
@@ -45,12 +47,15 @@ function withDisplay(e: FlowEdge): FlowEdge {
   };
 }
 
-function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; hash: string } }) {
+type Loaded = { doc: CanvasDoc; hash: string };
+
+function Board({ path, initial, notes }: { path: string; initial: Loaded; notes: NoteSummary[] }) {
   const start = toFlow(initial.doc);
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(start.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(start.edges);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [picking, setPicking] = useState(false);
   const { screenToFlowPosition } = useReactFlow();
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -116,12 +121,12 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
     setEdges((es) => es.map((e) => (e.selected ? setEdgeRaw(e, patch) : e)));
   }
 
-  function addTextCard() {
+  function addCard(make: (at: { x: number; y: number }) => FlowNode) {
     const rect = wrapRef.current?.getBoundingClientRect();
     const center = rect
       ? screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
       : { x: 0, y: 0 };
-    const card = newTextNode({ x: center.x - 120, y: center.y - 50 });
+    const card = make({ x: center.x - 120, y: center.y - 50 });
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...card, selected: true }]);
   }
 
@@ -157,11 +162,19 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
       <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
         <button
           type="button"
-          onClick={addTextCard}
+          onClick={() => addCard(newTextNode)}
           className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
         >
           <Type size={14} />
           Novo card de texto
+        </button>
+        <button
+          type="button"
+          onClick={() => setPicking(true)}
+          className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
+        >
+          <FileText size={14} />
+          Adicionar nota
         </button>
         {selectedEdge && (
           <div className="flex items-center gap-2 rounded-md border border-line bg-bg-alt px-2 py-1">
@@ -194,6 +207,12 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
         )}
         {saveError && <span className="text-xs text-danger">Erro ao salvar o canvas.</span>}
       </div>
+      <QuickSwitcher
+        open={picking}
+        notes={notes}
+        onClose={() => setPicking(false)}
+        onSelect={(file) => addCard((at) => newNoteNode(file, at))}
+      />
       {conflict && (
         <ConflictModal
           conflict={conflict}
@@ -210,8 +229,16 @@ function Board({ path, initial }: { path: string; initial: { doc: CanvasDoc; has
   );
 }
 
-export function CanvasView({ path }: { path: string }) {
-  const [loaded, setLoaded] = useState<{ doc: CanvasDoc; hash: string } | 'error' | null>(null);
+export function CanvasView({
+  path,
+  notes,
+  onOpenNote,
+}: {
+  path: string;
+  notes: NoteSummary[];
+  onOpenNote: (path: string) => void;
+}) {
+  const [loaded, setLoaded] = useState<Loaded | 'error' | null>(null);
 
   useEffect(() => {
     setLoaded(null);
@@ -229,9 +256,11 @@ export function CanvasView({ path }: { path: string }) {
         <p className="p-4 text-sm text-muted">Não foi possível abrir o canvas.</p>
       ) : (
         loaded && (
-          <ReactFlowProvider>
-            <Board path={path} initial={loaded} />
-          </ReactFlowProvider>
+          <OpenNoteContext.Provider value={onOpenNote}>
+            <ReactFlowProvider>
+              <Board path={path} initial={loaded} notes={notes} />
+            </ReactFlowProvider>
+          </OpenNoteContext.Provider>
         )
       )}
     </div>

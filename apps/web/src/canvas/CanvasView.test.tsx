@@ -24,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mockApi(initial: object, putStatus = 200) {
+function mockApi(initial: object, putStatus = 200, notes: Record<string, string> = {}) {
   const puts: { content: string; baseHash: string | null }[] = [];
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'PUT') {
@@ -36,6 +36,13 @@ function mockApi(initial: object, putStatus = 200) {
         );
       }
       return Response.json({ path: 'a.canvas', hash: `h${puts.length}`, mtimeMs: 1 });
+    }
+    const notePath = new URL(_url, 'http://x').searchParams.get('path') ?? '';
+    if (_url.startsWith('/api/note?')) {
+      const body = notes[notePath];
+      return body === undefined
+        ? Response.json({ error: 'not_found' }, { status: 404 })
+        : Response.json({ path: notePath, content: body, hash: 'n', mtimeMs: 1 });
     }
     return Response.json({
       path: 'a.canvas',
@@ -54,7 +61,7 @@ test('carrega o canvas, cria um card de texto, edita e salva com o baseHash ante
     nodes: [{ id: 'n1', type: 'text', text: 'Existente', x: 0, y: 0, width: 200, height: 80 }],
     edges: [],
   });
-  render(<CanvasView path="a.canvas" />);
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
 
   expect(await screen.findByText('Existente')).toBeTruthy();
   expect(puts).toHaveLength(0); // abrir não grava
@@ -83,7 +90,7 @@ test('conflito ao salvar abre o ConflictModal e "Usar versão do disco" recarreg
     { nodes: [{ id: 'n1', type: 'text', text: 'Local', x: 0, y: 0, width: 200, height: 80 }] },
     409,
   );
-  render(<CanvasView path="a.canvas" />);
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
   await screen.findByText('Local');
 
   await user.click(screen.getByRole('button', { name: 'Novo card de texto' }));
@@ -91,4 +98,46 @@ test('conflito ao salvar abre o ConflictModal e "Usar versão do disco" recarreg
   await user.click(screen.getByRole('button', { name: 'Usar versão do disco' }));
   await waitFor(() => expect(screen.queryByText('Local')).toBeNull());
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('card de nota mostra título e trecho, abre com duplo clique e avisa nota ausente', async () => {
+  mockApi(
+    {
+      nodes: [
+        { id: 'n', type: 'file', file: 'Sefer.md', x: 0, y: 0, width: 300, height: 160 },
+        { id: 'x', type: 'file', file: 'Apagada.md', x: 400, y: 0, width: 300, height: 160 },
+      ],
+    },
+    200,
+    { 'Sefer.md': '# Sefer\n\nApp de **notas** pessoal' },
+  );
+  const onOpenNote = vi.fn();
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={onOpenNote} />);
+
+  expect(await screen.findByText('Sefer')).toBeTruthy();
+  expect(screen.getByText(/App de \*\*notas\*\* pessoal/)).toBeTruthy();
+  expect(await screen.findByText('Nota não encontrada')).toBeTruthy();
+
+  fireEvent.doubleClick(screen.getByRole('button', { name: 'Abrir nota Sefer' }));
+  expect(onOpenNote).toHaveBeenCalledWith('Sefer.md');
+});
+
+test('Adicionar nota usa o seletor e salva um nó file', async () => {
+  const user = userEvent.setup();
+  const puts = mockApi({ nodes: [], edges: [] });
+  render(
+    <CanvasView
+      path="a.canvas"
+      notes={[{ path: 'Ideias.md', title: 'Ideias', aliases: [], mtimeMs: 1 }]}
+      onOpenNote={vi.fn()}
+    />,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Adicionar nota' }));
+  await user.click(await screen.findByRole('button', { name: /Ideias/ }));
+
+  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+  expect(JSON.parse(puts[0]?.content ?? '{}').nodes[0]).toMatchObject({
+    type: 'file',
+    file: 'Ideias.md',
+  });
 });
