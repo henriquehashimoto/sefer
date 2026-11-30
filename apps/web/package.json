@@ -18,6 +18,7 @@
     "@fullcalendar/react": "6.1.22",
     "@fullcalendar/timegrid": "6.1.22",
     "@sefer/markdown": "workspace:*",
+    "@xyflow/react": "^13.0.3",
     "codemirror": "^6.0.2",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",

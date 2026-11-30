@@ -7,7 +7,7 @@ type QuickSwitcherProps = {
   notes: NoteSummary[];
   onClose: () => void;
   onSelect: (path: string) => void;
-  onCreate: (name: string) => void;
+  onCreate?: (name: string) => void;
 };
 
 export function QuickSwitcher({ open, notes, onClose, onSelect, onCreate }: QuickSwitcherProps) {
@@ -39,7 +39,7 @@ export function QuickSwitcher({ open, notes, onClose, onSelect, onCreate }: Quic
       n.path.toLowerCase() === `${trimmed.toLowerCase()}.md` ||
       n.title.toLowerCase() === trimmed.toLowerCase(),
   );
-  const canCreate = Boolean(trimmed) && !exactExists;
+  const canCreate = Boolean(onCreate) && Boolean(trimmed) && !exactExists;
   const totalItems = matches.length + (canCreate ? 1 : 0);
 
   if (!open) return null;
@@ -54,7 +54,7 @@ export function QuickSwitcher({ open, notes, onClose, onSelect, onCreate }: Quic
       return;
     }
     if (canCreate) {
-      onCreate(trimmed);
+      onCreate?.(trimmed);
       onClose();
     }
   }

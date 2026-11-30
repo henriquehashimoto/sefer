@@ -399,3 +399,14 @@ mark {
   opacity: 0.9;
   vertical-align: middle;
 }
+
+/* Canvas (@xyflow/react) usa as cores do tema ativo. */
+.react-flow {
+  --xy-background-color-default: var(--background-primary);
+  --xy-background-pattern-color-default: var(--background-modifier-border);
+  --xy-edge-stroke-default: var(--text-muted);
+  --xy-controls-button-background-color-default: var(--background-secondary);
+  --xy-controls-button-color-default: var(--text-normal);
+  --xy-controls-button-border-color-default: var(--background-modifier-border);
+  --xy-minimap-background-color-default: var(--background-secondary);
+}

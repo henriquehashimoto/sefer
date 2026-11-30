@@ -87,6 +87,7 @@ test('FileTree exibe pastas e arquivos e dispara seleção', async () => {
       activePath="Bem-vindo.md"
       onSelect={onSelect}
       onCreateNote={vi.fn()}
+      onCreateCanvas={vi.fn()}
       onCreateFolder={vi.fn()}
       onRenameNote={vi.fn()}
       onDeleteNote={vi.fn()}
@@ -95,4 +96,52 @@ test('FileTree exibe pastas e arquivos e dispara seleção', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Sefer' }));
   expect(onSelect).toHaveBeenCalledWith('Projetos/Sefer.md');
+});
+
+test('FileTree lista canvas sem extensão e permite criar um novo', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  const onCreateCanvas = vi.fn();
+
+  render(
+    <FileTree
+      tree={[{ type: 'file', name: 'Fluxo.canvas', path: 'Fluxo.canvas' }]}
+      activePath={null}
+      onSelect={onSelect}
+      onCreateNote={vi.fn()}
+      onCreateCanvas={onCreateCanvas}
+      onCreateFolder={vi.fn()}
+      onRenameNote={vi.fn()}
+      onDeleteNote={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Fluxo' }));
+  expect(onSelect).toHaveBeenCalledWith('Fluxo.canvas');
+  await user.click(screen.getByRole('button', { name: 'Novo canvas' }));
+  expect(onCreateCanvas).toHaveBeenCalledOnce();
+});
+
+test('FileTree permite renomear e excluir canvas', async () => {
+  const user = userEvent.setup();
+  const onRenameNote = vi.fn();
+  const onDeleteNote = vi.fn();
+
+  render(
+    <FileTree
+      tree={[{ type: 'file', name: 'Fluxo.canvas', path: 'Fluxo.canvas' }]}
+      activePath={null}
+      onSelect={vi.fn()}
+      onCreateNote={vi.fn()}
+      onCreateCanvas={vi.fn()}
+      onCreateFolder={vi.fn()}
+      onRenameNote={onRenameNote}
+      onDeleteNote={onDeleteNote}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Renomear Fluxo' }));
+  expect(onRenameNote).toHaveBeenCalledWith('Fluxo.canvas');
+  await user.click(screen.getByRole('button', { name: 'Excluir Fluxo' }));
+  expect(onDeleteNote).toHaveBeenCalledWith('Fluxo.canvas');
 });

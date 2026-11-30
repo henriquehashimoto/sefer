@@ -9,6 +9,7 @@ import {
   FolderPlus,
   Pencil,
   Trash2,
+  Workflow,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { TreeNode } from '../api.ts';
@@ -19,6 +20,7 @@ type FileTreeProps = {
   onSelect: (path: string) => void;
   onOpenTodayNote?: () => void;
   onCreateNote: () => void;
+  onCreateCanvas: () => void;
   onCreateFolder: () => void;
   onRenameNote: (path: string) => void;
   onDeleteNote: (path: string) => void;
@@ -81,6 +83,8 @@ function TreeBranch({
         }
 
         const isActive = node.path === activePath;
+        const isCanvas = node.path.toLowerCase().endsWith('.canvas');
+        const label = isCanvas ? node.name.replace(/\.canvas$/i, '') : stripMd(node.name);
         return (
           <li key={node.path} className="group flex items-center">
             <button
@@ -92,14 +96,18 @@ function TreeBranch({
                 isActive ? 'bg-hover font-medium text-accent' : 'text-fg hover:bg-hover'
               }`}
             >
-              <FileText size={14} className="shrink-0 text-muted" />
-              <span className="truncate">{stripMd(node.name)}</span>
+              {isCanvas ? (
+                <Workflow size={14} className="shrink-0 text-muted" />
+              ) : (
+                <FileText size={14} className="shrink-0 text-muted" />
+              )}
+              <span className="truncate">{label}</span>
             </button>
             <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
               <button
                 type="button"
-                title="Renomear nota"
-                aria-label={`Renomear ${stripMd(node.name)}`}
+                title={isCanvas ? 'Renomear canvas' : 'Renomear nota'}
+                aria-label={`Renomear ${label}`}
                 onClick={() => onRenameNote(node.path)}
                 className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
               >
@@ -108,7 +116,7 @@ function TreeBranch({
               <button
                 type="button"
                 title="Mover para lixeira"
-                aria-label={`Excluir ${stripMd(node.name)}`}
+                aria-label={`Excluir ${label}`}
                 onClick={() => onDeleteNote(node.path)}
                 className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
               >
@@ -138,6 +146,7 @@ export function FileTree({
   onSelect,
   onOpenTodayNote,
   onCreateNote,
+  onCreateCanvas,
   onCreateFolder,
   onRenameNote,
   onDeleteNote,
@@ -179,6 +188,15 @@ export function FileTree({
             className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
           >
             <FilePlus size={15} />
+          </button>
+          <button
+            type="button"
+            title="Novo canvas"
+            aria-label="Novo canvas"
+            onClick={onCreateCanvas}
+            className="rounded p-1 text-muted hover:bg-hover hover:text-fg"
+          >
+            <Workflow size={15} />
           </button>
           <button
             type="button"
