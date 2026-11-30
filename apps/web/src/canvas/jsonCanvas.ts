@@ -30,7 +30,6 @@ export const CANVAS_COLORS: Record<string, string> = {
   '6': '#a882ff',
 };
 
-// `editing` é só estado de interface (card recém-criado abre em edição): nunca vai para o arquivo.
 // Cor de nó ou aresta: "1" a "6" ou hex. Só isso vira CSS, porque o valor vem do arquivo.
 export function colorOf(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -38,6 +37,7 @@ export function colorOf(value: unknown): string | undefined {
   return /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined;
 }
 
+// `editing` é só estado de interface (card recém-criado abre em edição): nunca vai para o arquivo.
 export type FlowNode = Node<{ raw: CanvasNodeRaw; editing?: boolean }, 'text' | 'note' | 'other'>;
 export type FlowEdge = Edge<{ raw: CanvasEdgeRaw }>;
 

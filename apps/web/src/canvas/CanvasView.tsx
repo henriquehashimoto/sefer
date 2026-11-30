@@ -166,19 +166,21 @@ function Board({
     [write],
   );
 
+  // Depender do texto (e não de nodes/edges) faz selecionar e dar zoom não rearmar o autosave
+  // nem apagar um "Erro ao salvar".
+  const content = useMemo(() => fromFlow(docRef.current, nodes, edges), [nodes, edges]);
   useEffect(() => {
-    const content = fromFlow(docRef.current, nodes, edges);
     if (content === savedRef.current) {
-      // Voltou ao que está gravado (ex.: desfez antes do debounce).
+      // Voltou ao que está gravado (ex.: desfez antes do debounce, ou depois de um erro).
       pendingRef.current = null;
-      setStatus((s) => (s === 'dirty' ? 'saved' : s));
+      setStatus((s) => (s === 'dirty' || s === 'error' ? 'saved' : s));
       return;
     }
     pendingRef.current = content;
     setStatus((s) => (s === 'conflict' || s === 'saving' ? s : 'dirty'));
     const timer = setTimeout(() => void save(content), SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [nodes, edges, save]);
+  }, [content, save]);
 
   // Ao sair do canvas, grava na hora o que ainda estava no debounce.
   useEffect(
@@ -372,7 +374,7 @@ function Board({
         {status === 'error' && (
           <button
             type="button"
-            onClick={() => void save(fromFlow(docRef.current, nodes, edges))}
+            onClick={() => void save(content)}
             className="rounded-md border border-line px-2 py-0.5 text-xs hover:bg-hover"
           >
             Tentar de novo

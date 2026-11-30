@@ -496,3 +496,33 @@ test('Ctrl+C sem seleção não consome o atalho do navegador', async () => {
   window.dispatchEvent(copy);
   expect(copy.defaultPrevented).toBe(false);
 });
+
+test('estado do salvamento: selecionar depois de um erro não apaga o erro nem regrava; desfazer até o gravado limpa', async () => {
+  const user = userEvent.setup();
+  let puts = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') {
+        return Response.json({ path: 'a.canvas', content: '{}', hash: 'h0', mtimeMs: 1 });
+      }
+      puts++;
+      return Response.json({ error: 'boom' }, { status: 500 });
+    }),
+  );
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Novo card de texto' });
+
+  await user.keyboard('t');
+  await waitFor(() => expect(statusText()).toBe('Erro ao salvar'), { timeout: 3000 });
+  expect(puts).toBe(1);
+
+  await user.keyboard('{Escape}'); // sai da edição
+  await user.keyboard('{Escape}'); // limpa a seleção: só muda `selected`
+  await new Promise((r) => setTimeout(r, 800));
+  expect(statusText()).toBe('Erro ao salvar');
+  expect(puts).toBe(1); // nada regravou em silêncio
+
+  await user.keyboard(undoKeys); // volta ao conteúdo que está gravado
+  await waitFor(() => expect(statusText()).toBe('Salvo'));
+});

@@ -6,7 +6,7 @@ Objetivo: desenhar fluxos e mapas de ideias no Sefer, com cards ligados por seta
 
 - **Formato:** cada canvas é um arquivo `.canvas` no vault, no formato aberto [JSON Canvas](https://jsoncanvas.org) (`nodes` e `edges`). O vault segue como fonte da verdade, o arquivo é compatível com o Obsidian e o SQLite não indexa canvas.
 - **Front-end:** `@xyflow/react` (React Flow), a única dependência nova. Ela cobre pan, zoom, arrastar, redimensionar e conectar. A regra de "sem dependência nova" do `AGENTS.md` foi aprovada como exceção aqui, porque refazer isso à mão custaria 600+ linhas com muitos casos de borda.
-- **Escopo da v1:** cards de texto (markdown simples), cards de nota do vault e setas com rótulo e cor (1 a 6). Ficam fora: imagens, grupos, links, minimapa, undo/redo, e canvas no grafo ou nos backlinks.
+- **Escopo da v1:** cards de texto (markdown simples), cards de nota do vault e setas com rótulo e cor (1 a 6). Ficam fora: imagens, grupos, links, minimapa, e canvas no grafo ou nos backlinks. Desfazer/refazer, cor de card, duplicar e atalhos entraram depois (`2026-11-29-canvas-m1-edicao.md`).
 
 ## Servidor
 
@@ -27,4 +27,8 @@ Objetivo: desenhar fluxos e mapas de ideias no Sefer, com cards ligados por seta
 - Todos os encaixes das setas são do tipo `source` com `ConnectionMode.Loose`; o JSON Canvas ganha `fromSide` e `toSide` explícitos mesmo em setas que não os tinham.
 - Se uma nota for renomeada enquanto um canvas que a usa está aberto, o canvas é recarregado; edições ainda no debounce nesse instante são descartadas pelo conflito.
 - O `ConflictModal` fala em "nota" também para canvas.
+- O histórico de desfazer/refazer (100 passos) vive só na tela aberta: é zerado ao recarregar, ao trocar de canvas e ao usar a versão do disco num conflito. Um gesto sem efeito no arquivo (como clicar num card) é pulado ao desfazer.
+- Copiar e colar usa uma área de transferência do próprio app, compartilhada entre canvases na mesma sessão, mas não a do sistema: não passa para outras abas nem para o Obsidian. Ctrl+C e Ctrl+V só agem no canvas com cards selecionados ou copiados; fora disso valem os do navegador.
+- Os atalhos de uma tecla (`T`, `N`, `?`, `Esc`) ficam desligados enquanto há um campo de texto em foco ou qualquer diálogo aberto.
+- O estado do salvamento (Salvo, Não salvo, Salvando…, Conflito, Erro ao salvar) fica no cabeçalho. Depois de um erro, o canvas só regrava ao editar de novo ou ao clicar em "Tentar de novo"; selecionar e dar zoom não regravam.
 - A interação de arrastar e ligar só é coberta pelo Playwright (`e2e/canvas.spec.ts`); o jsdom não calcula a posição dos encaixes.
