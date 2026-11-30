@@ -55,3 +55,9 @@ test('dispatchShortcut ignora contenteditable e diálogo aberto', () => {
   dispatchShortcut(key({ key: 't' }), { t: action });
   expect(action).not.toHaveBeenCalled();
 });
+
+test('ação que devolve false não consome a tecla (segue o comportamento do navegador)', () => {
+  const event = key({ key: 'c', ctrlKey: true });
+  expect(dispatchShortcut(event, { 'mod+c': () => false })).toBe(false);
+  expect(event.defaultPrevented).toBe(false);
+});

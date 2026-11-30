@@ -23,6 +23,7 @@ import { NoteCard, OpenNoteContext, OtherCard, RecordContext, TextCard } from '.
 import { createHistory } from './history.ts';
 import {
   type CanvasDoc,
+  cloneCards,
   colorOf,
   type FlowEdge,
   type FlowNode,
@@ -45,6 +46,8 @@ const SHORTCUTS: [string, string][] = [
   ['Esc', 'Limpar a seleção'],
   ['Ctrl+Z', 'Desfazer'],
   ['Ctrl+Shift+Z', 'Refazer'],
+  ['Ctrl+D', 'Duplicar a seleção'],
+  ['Ctrl+C / Ctrl+V', 'Copiar e colar cards'],
   ['?', 'Mostrar ou esconder esta lista'],
 ];
 
@@ -63,6 +66,9 @@ function withDisplay(e: FlowEdge): FlowEdge {
 type Loaded = { doc: CanvasDoc; hash: string };
 type Point = { x: number; y: number };
 type Snapshot = { nodes: FlowNode[]; edges: FlowEdge[] };
+
+// Área de transferência do canvas: vale entre canvases na mesma sessão (não usa a do sistema).
+let clipboard: Snapshot | null = null;
 
 function Header({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -228,12 +234,16 @@ function Board({
     setEdges((es) => es.map((e) => (e.selected ? setEdgeRaw(e, patch) : e)));
   }
 
+  function visibleCenter(): Point {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    return rect
+      ? screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+      : { x: 0, y: 0 };
+  }
+
   // Sem `point` (posição na tela), o card vai para o centro da área visível.
   function addCard(make: (at: { x: number; y: number }) => FlowNode, point?: Point) {
-    const rect = wrapRef.current?.getBoundingClientRect();
-    const target =
-      point ?? (rect && { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
-    const center = target ? screenToFlowPosition(target) : { x: 0, y: 0 };
+    const center = point ? screenToFlowPosition(point) : visibleCenter();
     const card = make({ x: center.x - 120, y: center.y - 50 });
     record();
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...card, selected: true }]);
@@ -244,6 +254,53 @@ function Board({
       const card = newTextNode(at);
       return { ...card, data: { ...card.data, editing: true } };
     }, point);
+
+  // As cópias entram selecionadas, no lugar da seleção anterior.
+  function insertCopies(copy: Snapshot) {
+    record();
+    setNodes((ns) => [
+      ...ns.map((n) => (n.selected ? { ...n, selected: false } : n)),
+      ...copy.nodes,
+    ]);
+    setEdges((es) => [
+      ...es.map((e) => (e.selected ? { ...e, selected: false } : e)),
+      ...copy.edges,
+    ]);
+  }
+  const pickedCards = () => nodesRef.current.filter((n) => n.selected);
+
+  function duplicate() {
+    const picked = pickedCards();
+    if (!picked.length) return false;
+    insertCopies(cloneCards(picked, edgesRef.current, { x: 24, y: 24 }));
+  }
+
+  function copy() {
+    const picked = pickedCards();
+    if (!picked.length) return false;
+    clipboard = { nodes: picked, edges: edgesRef.current };
+  }
+
+  function paste() {
+    if (!clipboard) return false;
+    const { nodes: from, edges: between } = clipboard;
+    const box = from.reduce(
+      (b, n) => ({
+        x0: Math.min(b.x0, n.position.x),
+        y0: Math.min(b.y0, n.position.y),
+        x1: Math.max(b.x1, n.position.x + (n.width ?? n.data.raw.width)),
+        y1: Math.max(b.y1, n.position.y + (n.height ?? n.data.raw.height)),
+      }),
+      { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity },
+    );
+    const center = visibleCenter();
+    insertCopies(
+      cloneCards(from, between, {
+        x: center.x - (box.x0 + box.x1) / 2,
+        y: center.y - (box.y0 + box.y1) / 2,
+      }),
+    );
+  }
 
   function clearSelection() {
     setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
@@ -258,6 +315,9 @@ function Board({
     'mod+z': undo,
     'mod+shift+z': redo,
     'mod+y': redo,
+    'mod+d': duplicate,
+    'mod+c': copy,
+    'mod+v': paste,
   });
 
   function loadDisk(doc: CanvasDoc, hash: string) {

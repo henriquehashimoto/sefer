@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   CANVAS_COLORS,
+  cloneCards,
   colorOf,
   fromFlow,
   newEdge,
@@ -155,4 +156,49 @@ test('setNodeRaw grava e remove a cor sem tocar nos outros campos do nó', () =>
   );
   const flow = toFlow(hex);
   expect(JSON.parse(fromFlow(hex, flow.nodes, flow.edges)).nodes[0].color).toBe('#123456');
+});
+
+test('cloneCards gera ids novos, remapeia as setas internas e preserva os campos do nó', () => {
+  const { nodes, edges } = toFlow(parseCanvas(JSON.stringify(DOC)));
+  const picked = nodes.filter((n) => n.id === 'a' || n.id === 'l');
+  const copy = cloneCards(picked, edges, { x: 24, y: 24 });
+
+  expect(copy.nodes).toHaveLength(2);
+  expect(copy.nodes.every((n) => n.selected)).toBe(true);
+  const ids = copy.nodes.map((n) => n.id);
+  expect(ids).not.toContain('a');
+  expect(new Set(ids).size).toBe(2);
+  // raw acompanha o id e a posição, e mantém o que o Sefer não edita (cor, url)
+  expect(copy.nodes[0]?.data.raw).toMatchObject({
+    id: ids[0],
+    x: 34,
+    y: 44,
+    color: '2',
+    text: '# Oi',
+  });
+  expect(copy.nodes[1]?.data.raw).toMatchObject({ id: ids[1], url: 'https://x.dev' });
+  expect(copy.nodes[0]?.position).toEqual({ x: 34, y: 44 });
+
+  expect(copy.edges).toHaveLength(1);
+  const [edge] = copy.edges;
+  expect(edge?.id).not.toBe('e');
+  expect([edge?.source, edge?.target]).toEqual(ids);
+  expect(edge?.data?.raw).toMatchObject({
+    id: edge?.id,
+    fromNode: ids[0],
+    toNode: ids[1],
+    fromSide: 'right',
+    label: 'vai',
+  });
+});
+
+test('cloneCards descarta a seta que tem só uma ponta entre os cards copiados', () => {
+  const { nodes, edges } = toFlow(parseCanvas(JSON.stringify(DOC)));
+  const copy = cloneCards(
+    nodes.filter((n) => n.id === 'a'),
+    edges,
+    { x: 0, y: 0 },
+  );
+  expect(copy.nodes).toHaveLength(1);
+  expect(copy.edges).toHaveLength(0);
 });

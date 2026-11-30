@@ -424,3 +424,75 @@ test('usar a versão do disco num conflito zera o histórico', async () => {
   const undo = await screen.findByRole('button', { name: 'Desfazer' });
   expect((undo as HTMLButtonElement).disabled).toBe(true);
 });
+
+const key = (k: string) => `{Control>}${k}{/Control}`;
+const twoLinked = {
+  nodes: [
+    { id: 'a', type: 'text', text: 'A', x: 0, y: 0, width: 200, height: 80 },
+    { id: 'b', type: 'text', text: 'B', x: 300, y: 0, width: 200, height: 80 },
+  ],
+  edges: [{ id: 'e', fromNode: 'a', toNode: 'b', fromSide: 'right', toSide: 'left' }],
+};
+
+async function selectAllCards(user: ReturnType<typeof userEvent.setup>) {
+  const [a, b] = [...document.querySelectorAll<HTMLElement>('.react-flow__node')];
+  if (!a || !b) throw new Error('sem cards');
+  fireEvent.click(a);
+  await user.keyboard('{Control>}');
+  fireEvent.click(b);
+  await user.keyboard('{/Control}');
+}
+
+test('Ctrl+D duplica a seleção com as setas internas; Ctrl+Z desfaz a duplicação', async () => {
+  const user = userEvent.setup();
+  const puts = mockApi(twoLinked);
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('A');
+  await selectAllCards(user);
+
+  await user.keyboard(key('d'));
+  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+  const doc = JSON.parse(puts[0]?.content ?? '{}');
+  expect(doc.nodes.map((n: { text: string }) => n.text)).toEqual(['A', 'B', 'A', 'B']);
+  expect(new Set(doc.nodes.map((n: { id: string }) => n.id)).size).toBe(4);
+  expect(doc.nodes[2]).toMatchObject({ x: 24, y: 24 });
+  expect(doc.edges).toHaveLength(2);
+  const copy = doc.edges[1];
+  expect([copy.fromNode, copy.toNode]).toEqual([doc.nodes[2].id, doc.nodes[3].id]);
+
+  await user.keyboard(key('z'));
+  await waitFor(() => expect(puts).toHaveLength(2), { timeout: 3000 });
+  expect(JSON.parse(puts[1]?.content ?? '{}').nodes).toHaveLength(2);
+});
+
+test('Ctrl+C e Ctrl+V colam em outro canvas na mesma sessão, com ids novos', async () => {
+  const user = userEvent.setup();
+  mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Copiado', x: 40, y: 40, width: 200, height: 80 }],
+  });
+  const first = render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('Copiado');
+  fireEvent.click(document.querySelector('.react-flow__node') as HTMLElement);
+  await user.keyboard(key('c'));
+  first.unmount();
+
+  const puts = mockApi({ nodes: [], edges: [] });
+  render(<CanvasView path="b.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Novo card de texto' });
+  await user.keyboard(key('v'));
+
+  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+  const nodes = JSON.parse(puts[0]?.content ?? '{}').nodes;
+  expect(nodes).toHaveLength(1);
+  expect(nodes[0]).toMatchObject({ type: 'text', text: 'Copiado' });
+  expect(nodes[0].id).not.toBe('n1');
+});
+
+test('Ctrl+C sem seleção não consome o atalho do navegador', async () => {
+  mockApi({ nodes: [], edges: [] });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Novo card de texto' });
+  const copy = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+  window.dispatchEvent(copy);
+  expect(copy.defaultPrevented).toBe(false);
+});

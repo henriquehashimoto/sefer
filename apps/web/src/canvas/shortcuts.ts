@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 
 // Mapa "tecla -> ação": 't', 'escape', '?', 'mod+z', 'mod+shift+z'. `mod` é Ctrl ou Cmd.
-export type ShortcutMap = Record<string, () => void>;
+// A ação devolve `false` para não consumir a tecla (ex.: Ctrl+C sem nada selecionado).
+export type ShortcutMap = Record<string, () => unknown>;
 
 export function shortcutId(e: KeyboardEvent): string | null {
   if (e.altKey) return null;
@@ -22,8 +23,8 @@ export function dispatchShortcut(e: KeyboardEvent, map: ShortcutMap): boolean {
   const id = shortcutId(e);
   const action = id ? map[id] : undefined;
   if (!action) return false;
+  if (action() === false) return false;
   e.preventDefault();
-  action();
   return true;
 }
 

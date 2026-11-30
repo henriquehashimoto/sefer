@@ -84,6 +84,32 @@ export function newEdge(
   };
 }
 
+// Cópia dos cards com ids novos, deslocada por `delta`. Leva junto as setas entre eles;
+// seta com uma ponta fora da cópia seria inválida no JSON Canvas e é descartada.
+export function cloneCards(
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  delta: { x: number; y: number },
+): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  const ids = new Map(nodes.map((n) => [n.id, newId()]));
+  return {
+    nodes: nodes.map((n) => {
+      const id = ids.get(n.id) ?? n.id;
+      const position = { x: n.position.x + delta.x, y: n.position.y + delta.y };
+      const raw = { ...n.data.raw, id, x: Math.round(position.x), y: Math.round(position.y) };
+      return { ...n, id, position, selected: true, dragging: false, data: { raw } };
+    }),
+    edges: edges.flatMap((e) => {
+      const source = ids.get(e.source);
+      const target = ids.get(e.target);
+      if (!source || !target) return [];
+      const id = newId();
+      const raw = { ...e.data?.raw, id, fromNode: source, toNode: target };
+      return [{ ...e, id, source, target, selected: false, data: { raw } }];
+    }),
+  };
+}
+
 // Valor vazio ou undefined remove o campo do arquivo.
 function patchRaw(raw: Record<string, unknown>, patch: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries(patch)) {
