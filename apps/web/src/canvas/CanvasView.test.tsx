@@ -205,3 +205,71 @@ test('atalhos não agem enquanto o texto de um card está sendo editado', async 
   expect(screen.getAllByLabelText('Editar texto do card')).toHaveLength(1);
   expect(screen.queryAllByRole('button', { name: 'Card de texto' })).toHaveLength(0);
 });
+
+const statusText = () => screen.getByTestId('save-status').textContent;
+
+test('estado do salvamento: Salvo → Não salvo → Salvo; selecionar não suja', async () => {
+  const user = userEvent.setup();
+  const puts = mockApi({ nodes: [], edges: [] });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Novo card de texto' });
+  expect(statusText()).toBe('Salvo');
+  expect(screen.getByTestId('save-status').getAttribute('aria-live')).toBe('polite');
+
+  await user.keyboard('t');
+  expect(statusText()).toBe('Não salvo');
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+
+  await waitFor(() => expect(statusText()).toBe('Salvo'), { timeout: 3000 });
+  expect(puts).toHaveLength(1);
+  // O aviso é removido num efeito, um instante depois do texto "Salvo".
+  await waitFor(() => {
+    const saved = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(saved);
+    expect(saved.defaultPrevented).toBe(false);
+  });
+
+  await user.keyboard('{Escape}'); // só muda a seleção
+  await new Promise((r) => setTimeout(r, 800));
+  expect(statusText()).toBe('Salvo');
+  expect(puts).toHaveLength(1);
+});
+
+test('estado do salvamento: falha mostra erro e "Tentar de novo" grava', async () => {
+  const user = userEvent.setup();
+  let fail = true;
+  const puts: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') {
+        return Response.json({ path: 'a.canvas', content: '{}', hash: 'h0', mtimeMs: 1 });
+      }
+      if (fail) return Response.json({ error: 'boom' }, { status: 500 });
+      puts.push(String(init.body));
+      return Response.json({ path: 'a.canvas', hash: 'h1', mtimeMs: 1 });
+    }),
+  );
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Novo card de texto' });
+
+  await user.keyboard('t');
+  await waitFor(() => expect(statusText()).toBe('Erro ao salvar'), { timeout: 3000 });
+
+  fail = false;
+  await user.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+  await waitFor(() => expect(statusText()).toBe('Salvo'), { timeout: 3000 });
+  expect(puts).toHaveLength(1);
+  expect(JSON.parse(JSON.parse(puts[0] ?? '{}').content).nodes).toHaveLength(1);
+});
+
+test('estado do salvamento: conflito mostra "Conflito"', async () => {
+  const user = userEvent.setup();
+  mockApi({ nodes: [] }, 409);
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Novo card de texto' }));
+  await screen.findByRole('dialog', {}, { timeout: 3000 });
+  expect(statusText()).toBe('Conflito');
+});

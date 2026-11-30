@@ -68,6 +68,7 @@ import {
   GlobalGraphView,
   resolveInitialGraphGroups,
 } from './graph/GlobalGraphView.tsx';
+import { type SaveStatus, STATUS_LABEL } from './saveStatus.ts';
 import {
   applyColorScheme,
   applySnippetStyles,
@@ -77,16 +78,6 @@ import {
 
 type LeftTab = 'files' | 'search';
 type MainView = 'notes' | 'graph' | 'calendar' | 'canvas';
-type SaveStatus = 'saved' | 'dirty' | 'saving' | 'conflict' | 'error';
-
-const STATUS_LABEL: Record<SaveStatus, string> = {
-  saved: 'Salvo',
-  dirty: 'Não salvo',
-  saving: 'Salvando…',
-  conflict: 'Conflito',
-  error: 'Erro ao salvar',
-};
-
 function ensureMd(raw: string): string {
   const cleaned = raw.trim().replace(/^\/+/, '');
   return cleaned.toLowerCase().endsWith('.md') ? cleaned : `${cleaned}.md`;
