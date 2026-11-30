@@ -12,7 +12,7 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { FileText, Type } from 'lucide-react';
+import { FileText, Keyboard, Type } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchCanvas, type NoteSummary, saveCanvas } from '../api.ts';
 import { ConflictModal, type ConflictState } from '../components/ConflictModal.tsx';
@@ -31,9 +31,16 @@ import {
   setEdgeRaw,
   toFlow,
 } from './jsonCanvas.ts';
+import { useCanvasShortcuts } from './shortcuts.ts';
 
 const NODE_TYPES = { text: TextCard, note: NoteCard, other: OtherCard };
 const SAVE_DELAY_MS = 600;
+const SHORTCUTS: [string, string][] = [
+  ['T', 'Novo card de texto'],
+  ['N', 'Adicionar nota'],
+  ['Esc', 'Limpar a seleção'],
+  ['?', 'Mostrar ou esconder esta lista'],
+];
 
 // Aparência derivada de `data.raw` (rótulo, cor): a fonte da verdade continua sendo o JSON Canvas.
 function withDisplay(e: FlowEdge): FlowEdge {
@@ -56,6 +63,7 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [saveError, setSaveError] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [help, setHelp] = useState(false);
   const { screenToFlowPosition } = useReactFlow();
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -140,6 +148,18 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...card, selected: true }]);
   }
 
+  function clearSelection() {
+    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)));
+  }
+
+  useCanvasShortcuts({
+    t: () => addCard(newTextNode),
+    n: () => setPicking(true),
+    '?': () => setHelp((v) => !v),
+    escape: () => (help ? setHelp(false) : clearSelection()),
+  });
+
   function loadDisk(doc: CanvasDoc, hash: string) {
     const flow = toFlow(doc);
     docRef.current = doc;
@@ -175,6 +195,7 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
         <button
           type="button"
           onClick={() => addCard(newTextNode)}
+          title="Novo card de texto (T)"
           className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
         >
           <Type size={14} />
@@ -183,6 +204,7 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
         <button
           type="button"
           onClick={() => setPicking(true)}
+          title="Adicionar nota (N)"
           className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
         >
           <FileText size={14} />
@@ -217,8 +239,35 @@ function Board({ path, initial, notes }: { path: string; initial: Loaded; notes:
             </button>
           </div>
         )}
+        <button
+          type="button"
+          aria-label="Atalhos de teclado"
+          aria-expanded={help}
+          title="Atalhos (?)"
+          onClick={() => setHelp((v) => !v)}
+          className="rounded-md border border-line bg-bg-alt p-1.5 text-fg hover:bg-hover"
+        >
+          <Keyboard size={14} />
+        </button>
         {saveError && <span className="text-xs text-danger">Erro ao salvar o canvas.</span>}
       </div>
+      {help && (
+        <section
+          aria-label="Atalhos do canvas"
+          className="absolute top-14 left-3 z-10 rounded-md border border-line bg-bg-alt p-3 text-xs text-fg shadow-lg"
+        >
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            {SHORTCUTS.map(([key, label]) => (
+              <div key={key} className="contents">
+                <dt>
+                  <kbd className="rounded border border-line px-1.5 py-0.5">{key}</kbd>
+                </dt>
+                <dd>{label}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       <QuickSwitcher
         open={picking}
         notes={notes}

@@ -172,3 +172,36 @@ test('salvamentos não se sobrepõem: o segundo PUT usa o hash devolvido pelo pr
   expect(bodies.map((b) => b.baseHash)).toEqual(['h0', 'h1']);
   releases[1]?.();
 });
+
+test('atalhos: T cria card, N abre o seletor, Esc limpa a seleção e ? lista os atalhos', async () => {
+  const user = userEvent.setup();
+  mockApi({ nodes: [], edges: [] });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Novo card de texto' });
+
+  await user.keyboard('t');
+  expect(await screen.findAllByRole('button', { name: 'Card de texto' })).toHaveLength(1);
+  expect(document.querySelector('.react-flow__node.selected')).not.toBeNull();
+  await user.keyboard('{Escape}');
+  expect(document.querySelector('.react-flow__node.selected')).toBeNull();
+
+  await user.keyboard('?');
+  expect(screen.getByRole('region', { name: 'Atalhos do canvas' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('region', { name: 'Atalhos do canvas' })).toBeNull();
+
+  await user.keyboard('n');
+  expect(await screen.findByRole('dialog', { name: 'Abrir nota rapidamente' })).toBeTruthy();
+});
+
+test('atalhos não agem enquanto o texto de um card está sendo editado', async () => {
+  mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'x', x: 0, y: 0, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  fireEvent.doubleClick(await screen.findByRole('button', { name: 'Card de texto' }));
+  const box = screen.getByLabelText('Editar texto do card');
+  fireEvent.keyDown(box, { key: 't' });
+  expect(screen.getAllByLabelText('Editar texto do card')).toHaveLength(1);
+  expect(screen.queryAllByRole('button', { name: 'Card de texto' })).toHaveLength(0);
+});
