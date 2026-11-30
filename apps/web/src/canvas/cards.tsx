@@ -18,6 +18,8 @@ function Handles() {
 }
 
 export const OpenNoteContext = createContext<(path: string) => void>(() => {});
+// Guarda o estado atual no histórico de desfazer, antes de uma mudança feita dentro do card.
+export const RecordContext = createContext<() => void>(() => {});
 
 const CARD = 'h-full w-full overflow-auto rounded-lg border border-line bg-bg-alt p-2';
 
@@ -31,12 +33,13 @@ function cardStyle(raw: CanvasNodeRaw): CSSProperties | undefined {
 
 export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
   const { updateNodeData } = useReactFlow();
+  const record = useContext(RecordContext);
   const [editing, setEditing] = useState(Boolean(data.editing));
   const text = data.raw.text ?? '';
 
   return (
     <div className={CARD} style={cardStyle(data.raw)}>
-      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
+      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} onResizeStart={record} />
       <Handles />
       {editing ? (
         <textarea
@@ -48,6 +51,7 @@ export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
             if (e.key === 'Escape') e.currentTarget.blur();
           }}
           onBlur={(e) => {
+            if (e.target.value !== text) record();
             updateNodeData(id, { raw: { ...data.raw, text: e.target.value }, editing: false });
             setEditing(false);
           }}
@@ -79,10 +83,11 @@ export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
 
 // Tipos que o Sefer ainda não edita (grupo, link, arquivo): aparecem e se movem, sem perder dados.
 export function OtherCard({ data, selected }: NodeProps<FlowNode>) {
+  const record = useContext(RecordContext);
   const { raw } = data;
   return (
     <div className={CARD} style={cardStyle(data.raw)}>
-      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
+      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} onResizeStart={record} />
       <Handles />
       <p className="text-xs text-muted">{raw.type}</p>
       <p className="text-sm break-words text-fg">
@@ -107,6 +112,7 @@ function previewOf(path: string, content: string): { title: string; excerpt: str
 
 export function NoteCard({ data, selected }: NodeProps<FlowNode>) {
   const openNote = useContext(OpenNoteContext);
+  const record = useContext(RecordContext);
   const file = String(data.raw.file ?? '');
   const [preview, setPreview] = useState<NotePreview>(null);
 
@@ -120,7 +126,7 @@ export function NoteCard({ data, selected }: NodeProps<FlowNode>) {
   const title = preview && preview !== 'missing' ? preview.title : file;
   return (
     <div className={CARD} style={cardStyle(data.raw)}>
-      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
+      <NodeResizer isVisible={selected} minWidth={120} minHeight={60} onResizeStart={record} />
       <Handles />
       {preview === 'missing' ? (
         <p className="text-sm text-danger">Nota não encontrada</p>

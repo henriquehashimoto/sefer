@@ -337,3 +337,90 @@ test('cor do card: escolher grava color, "Sem cor" remove, e vale para toda a se
   await waitFor(() => expect(puts).toHaveLength(2), { timeout: 3000 });
   expect(colors(1)).toEqual([undefined, undefined]);
 });
+
+const undoKeys = '{Control>}z{/Control}';
+const redoKeys = '{Control>}{Shift>}z{/Shift}{/Control}';
+const nodeCount = () => document.querySelectorAll('.react-flow__node').length;
+
+test('desfazer e refazer: criar um card, Ctrl+Z remove, Ctrl+Shift+Z devolve; botões refletem a pilha', async () => {
+  const user = userEvent.setup();
+  mockApi({ nodes: [], edges: [] });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  const undo = await screen.findByRole('button', { name: 'Desfazer' });
+  const redo = screen.getByRole('button', { name: 'Refazer' });
+  expect((undo as HTMLButtonElement).disabled).toBe(true);
+  expect((redo as HTMLButtonElement).disabled).toBe(true);
+
+  await user.keyboard('t');
+  await user.keyboard('{Escape}'); // sai da edição
+  expect(nodeCount()).toBe(1);
+  expect((undo as HTMLButtonElement).disabled).toBe(false);
+
+  await user.keyboard(undoKeys);
+  expect(nodeCount()).toBe(0);
+  expect((redo as HTMLButtonElement).disabled).toBe(false);
+
+  await user.keyboard(redoKeys);
+  expect(nodeCount()).toBe(1);
+  await user.click(undo);
+  expect(nodeCount()).toBe(0);
+  await user.click(redo);
+  expect(nodeCount()).toBe(1);
+});
+
+test('desfazer devolve um card apagado com o Delete', async () => {
+  const user = userEvent.setup();
+  mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Existente', x: 0, y: 0, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('Existente');
+  fireEvent.click(document.querySelector('.react-flow__node') as HTMLElement);
+  await user.keyboard('{Delete}');
+  await waitFor(() => expect(nodeCount()).toBe(0));
+
+  await user.keyboard(undoKeys);
+  expect(await screen.findByText('Existente')).toBeTruthy();
+});
+
+test('desfazer reverte a cor e o texto editado, e o atalho não age dentro do campo de texto', async () => {
+  const user = userEvent.setup();
+  const puts = mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Antes', x: 0, y: 0, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('Antes');
+  const saved = (n: number) => JSON.parse(puts[n]?.content ?? '{}').nodes[0];
+
+  fireEvent.click(document.querySelector('.react-flow__node') as HTMLElement);
+  await user.click(await screen.findByRole('button', { name: 'Cor 4' }));
+  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+  expect(saved(0).color).toBe('4');
+  await user.keyboard(undoKeys);
+  await waitFor(() => expect(puts).toHaveLength(2), { timeout: 3000 });
+  expect(saved(1)).not.toHaveProperty('color');
+
+  fireEvent.doubleClick(screen.getByRole('button', { name: 'Card de texto' }));
+  const box = screen.getByLabelText('Editar texto do card');
+  fireEvent.change(box, { target: { value: 'Depois' } });
+  fireEvent.keyDown(box, { key: 'z', ctrlKey: true }); // dentro do campo é do navegador
+  expect(box).toBeTruthy();
+  fireEvent.blur(box);
+  await waitFor(() => expect(puts).toHaveLength(3), { timeout: 3000 });
+  expect(saved(2).text).toBe('Depois');
+
+  await user.keyboard(undoKeys);
+  await waitFor(() => expect(puts).toHaveLength(4), { timeout: 3000 });
+  expect(saved(3).text).toBe('Antes');
+});
+
+test('usar a versão do disco num conflito zera o histórico', async () => {
+  const user = userEvent.setup();
+  mockApi({ nodes: [] }, 409);
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Novo card de texto' }));
+  await screen.findByRole('dialog', {}, { timeout: 3000 });
+  await user.click(screen.getByRole('button', { name: 'Usar versão do disco' }));
+  const undo = await screen.findByRole('button', { name: 'Desfazer' });
+  expect((undo as HTMLButtonElement).disabled).toBe(true);
+});

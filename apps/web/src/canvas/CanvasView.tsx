@@ -12,14 +12,15 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { FileText, Keyboard, Type } from 'lucide-react';
+import { FileText, Keyboard, Redo2, Type, Undo2 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchCanvas, type NoteSummary, saveCanvas } from '../api.ts';
 import { ConflictModal, type ConflictState } from '../components/ConflictModal.tsx';
 import { QuickSwitcher } from '../components/QuickSwitcher.tsx';
 import { type SaveStatus, STATUS_LABEL } from '../saveStatus.ts';
 import { ColorPicker } from './ColorPicker.tsx';
-import { NoteCard, OpenNoteContext, OtherCard, TextCard } from './cards.tsx';
+import { NoteCard, OpenNoteContext, OtherCard, RecordContext, TextCard } from './cards.tsx';
+import { createHistory } from './history.ts';
 import {
   type CanvasDoc,
   colorOf,
@@ -42,6 +43,8 @@ const SHORTCUTS: [string, string][] = [
   ['T', 'Novo card de texto'],
   ['N', 'Adicionar nota'],
   ['Esc', 'Limpar a seleção'],
+  ['Ctrl+Z', 'Desfazer'],
+  ['Ctrl+Shift+Z', 'Refazer'],
   ['?', 'Mostrar ou esconder esta lista'],
 ];
 
@@ -59,6 +62,7 @@ function withDisplay(e: FlowEdge): FlowEdge {
 
 type Loaded = { doc: CanvasDoc; hash: string };
 type Point = { x: number; y: number };
+type Snapshot = { nodes: FlowNode[]; edges: FlowEdge[] };
 
 function Header({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -68,6 +72,12 @@ function Header({ title, children }: { title: string; children?: ReactNode }) {
     </header>
   );
 }
+
+// `editing` é só estado de tela: restaurar um passo não deve reabrir a edição.
+const snapshotOf = (nodes: FlowNode[], edges: FlowEdge[]): Snapshot => ({
+  nodes: nodes.map((n) => (n.data.editing ? { ...n, data: { ...n.data, editing: false } } : n)),
+  edges,
+});
 
 function Board({
   path,
@@ -89,6 +99,18 @@ function Board({
   const [help, setHelp] = useState(false);
   const { screenToFlowPosition } = useReactFlow();
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Desfazer/refazer: cada gesto guarda o estado de antes (`record`); restaurar grava pelo autosave.
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
+  const [history] = useState(() => createHistory<Snapshot>());
+  const [canHistory, setCanHistory] = useState({ undo: false, redo: false });
+  const syncHistory = useCallback(
+    () => setCanHistory({ undo: history.canUndo(), redo: history.canRedo() }),
+    [history],
+  );
 
   const docRef = useRef(initial.doc);
   const baseHashRef = useRef(initial.hash);
@@ -171,12 +193,38 @@ function Board({
   const selectedEdge =
     edges.filter((e) => e.selected).length === 1 ? edges.find((e) => e.selected) : undefined;
 
+  const now = () => snapshotOf(nodesRef.current, edgesRef.current);
+  const record = useCallback(() => {
+    history.push(snapshotOf(nodesRef.current, edgesRef.current));
+    syncHistory();
+  }, [history, syncHistory]);
+
+  const sameContent = (a: Snapshot, b: Snapshot) =>
+    fromFlow(docRef.current, a.nodes, a.edges) === fromFlow(docRef.current, b.nodes, b.edges);
+  function restore(to: Snapshot | undefined) {
+    syncHistory();
+    if (!to) return;
+    setNodes(to.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setEdges(to.edges.map((e) => (e.selected ? { ...e, selected: false } : e)));
+  }
+  const undo = () => restore(history.undo(now(), sameContent));
+  const redo = () => restore(history.redo(now(), sameContent));
+
   const onConnect = useCallback(
-    (c: Connection) => setEdges((es) => addEdge(newEdge(c), es)),
-    [setEdges],
+    (c: Connection) => {
+      record();
+      setEdges((es) => addEdge(newEdge(c), es));
+    },
+    [setEdges, record],
   );
 
+  // Digitar o rótulo é um passo só: o primeiro caractere grava, os seguintes não.
+  const labelEditRef = useRef<string | null>(null);
   function patchSelectedEdge(patch: { label?: string; color?: string }) {
+    if ('label' in patch) {
+      if (labelEditRef.current !== selectedEdge?.id) record();
+      labelEditRef.current = selectedEdge?.id ?? null;
+    } else record();
     setEdges((es) => es.map((e) => (e.selected ? setEdgeRaw(e, patch) : e)));
   }
 
@@ -187,6 +235,7 @@ function Board({
       point ?? (rect && { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     const center = target ? screenToFlowPosition(target) : { x: 0, y: 0 };
     const card = make({ x: center.x - 120, y: center.y - 50 });
+    record();
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...card, selected: true }]);
   }
 
@@ -206,6 +255,9 @@ function Board({
     n: () => setPicking(true),
     '?': () => setHelp((v) => !v),
     escape: () => (help ? setHelp(false) : clearSelection()),
+    'mod+z': undo,
+    'mod+shift+z': redo,
+    'mod+y': redo,
   });
 
   function loadDisk(doc: CanvasDoc, hash: string) {
@@ -219,10 +271,12 @@ function Board({
     conflictRef.current = false;
     setConflict(null);
     setStatus('saved');
+    history.clear();
+    syncHistory();
   }
 
   return (
-    <>
+    <RecordContext.Provider value={record}>
       <Header title={title}>
         <span
           data-testid="save-status"
@@ -251,6 +305,11 @@ function Board({
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          onNodeDragStart={record}
+          onBeforeDelete={async (deleted) => {
+            record();
+            return deleted;
+          }}
           // O pan do React Flow cancela o mousedown, então clicar no fundo não tira o foco sozinho.
           onPaneClick={() => (document.activeElement as HTMLElement | null)?.blur()}
           // Duplo clique no fundo cria um card (em vez de dar zoom).
@@ -294,6 +353,9 @@ function Board({
                 placeholder="Rótulo"
                 value={String(selectedEdge.data?.raw.label ?? '')}
                 onChange={(e) => patchSelectedEdge({ label: e.target.value })}
+                onBlur={() => {
+                  labelEditRef.current = null;
+                }}
                 className="w-32 bg-transparent text-xs text-fg outline-none"
               />
               <ColorPicker
@@ -310,12 +372,33 @@ function Board({
                     ? selectedNodes[0]?.data.raw.color
                     : undefined
                 }
-                onChange={(color) =>
-                  setNodes((ns) => ns.map((n) => (n.selected ? setNodeRaw(n, { color }) : n)))
-                }
+                onChange={(color) => {
+                  record();
+                  setNodes((ns) => ns.map((n) => (n.selected ? setNodeRaw(n, { color }) : n)));
+                }}
               />
             </div>
           )}
+          <button
+            type="button"
+            aria-label="Desfazer"
+            title="Desfazer (Ctrl+Z)"
+            disabled={!canHistory.undo}
+            onClick={undo}
+            className="rounded-md border border-line bg-bg-alt p-1.5 text-fg hover:bg-hover disabled:opacity-40"
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Refazer"
+            title="Refazer (Ctrl+Shift+Z)"
+            disabled={!canHistory.redo}
+            onClick={redo}
+            className="rounded-md border border-line bg-bg-alt p-1.5 text-fg hover:bg-hover disabled:opacity-40"
+          >
+            <Redo2 size={14} />
+          </button>
           <button
             type="button"
             aria-label="Atalhos de teclado"
@@ -363,7 +446,7 @@ function Board({
           />
         )}
       </div>
-    </>
+    </RecordContext.Provider>
   );
 }
 

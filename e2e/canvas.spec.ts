@@ -33,7 +33,7 @@ const savedCanvas = (page: Page, file: string) =>
   page.request.get(`/api/canvas?path=${encodeURIComponent(file)}`).then(async (res) => {
     if (!res.ok()) return null;
     return JSON.parse(((await res.json()) as { content: string }).content) as {
-      nodes: { type: string; text?: string; file?: string }[];
+      nodes: { type: string; text?: string; file?: string; x: number }[];
       edges: { label?: string; color?: string }[];
     };
   });
@@ -154,4 +154,31 @@ test('canvas: duplo clique no fundo cria um card em edição sob o ponteiro', as
   const b = await box(card);
   expect(Math.abs(b.x + b.width / 2 - at.x)).toBeLessThan(4);
   expect(Math.abs(b.y + b.height / 2 - at.y)).toBeLessThan(4);
+});
+
+test('canvas: Ctrl+Z devolve o card arrastado à posição anterior e Ctrl+Shift+Z refaz', async ({
+  page,
+}) => {
+  const name = `Desfazer ${Date.now()}`;
+  page.on('dialog', (d) => void d.accept(name));
+  await authenticate(page);
+  await page.getByRole('button', { name: 'Novo canvas' }).click();
+  await expect(page.getByTestId('canvas-board')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Novo card de texto' }).click();
+  await page.keyboard.press('Escape'); // sai da edição; o corpo do card fica livre para arrastar
+  const xOf = async () => (await savedCanvas(page, `${name}.canvas`))?.nodes[0]?.x;
+  await expect.poll(xOf).not.toBeUndefined();
+  const x0 = (await xOf()) as number;
+
+  const b = await box(page.locator('.react-flow__node').first());
+  const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  await drag(page, center, { x: center.x + 200, y: center.y });
+  await expect.poll(xOf).toBeGreaterThan(x0 + 100);
+  const moved = (await xOf()) as number;
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(xOf).toBe(x0);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(xOf).toBe(moved);
 });
