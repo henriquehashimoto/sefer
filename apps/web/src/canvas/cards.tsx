@@ -1,8 +1,8 @@
 import { parseFrontmatter } from '@sefer/markdown';
 import { Handle, type NodeProps, NodeResizer, Position, useReactFlow } from '@xyflow/react';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { type CSSProperties, createContext, useContext, useEffect, useState } from 'react';
 import { fetchNote } from '../api.ts';
-import type { FlowNode } from './jsonCanvas.ts';
+import { type CanvasNodeRaw, colorOf, type FlowNode } from './jsonCanvas.ts';
 import { MiniMarkdown } from './MiniMarkdown.tsx';
 
 // Todos os encaixes são 'source' + ConnectionMode.Loose: dá para ligar de qualquer lado a qualquer lado.
@@ -21,13 +21,21 @@ export const OpenNoteContext = createContext<(path: string) => void>(() => {});
 
 const CARD = 'h-full w-full overflow-auto rounded-lg border border-line bg-bg-alt p-2';
 
+// Card colorido: borda na cor e fundo translúcido sobre o fundo do tema (claro ou escuro).
+function cardStyle(raw: CanvasNodeRaw): CSSProperties | undefined {
+  const color = colorOf(raw.color);
+  return color
+    ? { borderColor: color, background: `color-mix(in srgb, ${color} 14%, var(--color-bg-alt))` }
+    : undefined;
+}
+
 export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
   const { updateNodeData } = useReactFlow();
   const [editing, setEditing] = useState(Boolean(data.editing));
   const text = data.raw.text ?? '';
 
   return (
-    <div className={CARD}>
+    <div className={CARD} style={cardStyle(data.raw)}>
       <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
       <Handles />
       {editing ? (
@@ -73,7 +81,7 @@ export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
 export function OtherCard({ data, selected }: NodeProps<FlowNode>) {
   const { raw } = data;
   return (
-    <div className={CARD}>
+    <div className={CARD} style={cardStyle(data.raw)}>
       <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
       <Handles />
       <p className="text-xs text-muted">{raw.type}</p>
@@ -111,7 +119,7 @@ export function NoteCard({ data, selected }: NodeProps<FlowNode>) {
 
   const title = preview && preview !== 'missing' ? preview.title : file;
   return (
-    <div className={CARD}>
+    <div className={CARD} style={cardStyle(data.raw)}>
       <NodeResizer isVisible={selected} minWidth={120} minHeight={60} />
       <Handles />
       {preview === 'missing' ? (

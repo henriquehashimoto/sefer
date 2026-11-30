@@ -1,12 +1,14 @@
 import { expect, test } from 'vitest';
 import {
   CANVAS_COLORS,
+  colorOf,
   fromFlow,
   newEdge,
   newNoteNode,
   newTextNode,
   parseCanvas,
   setEdgeRaw,
+  setNodeRaw,
   toFlow,
 } from './jsonCanvas.ts';
 
@@ -127,4 +129,30 @@ test('seta sem lados no arquivo continua sem lados depois de salvar', () => {
     fromNode: 'a',
     toNode: 'b',
   });
+});
+
+test('colorOf resolve 1 a 6 e hex; qualquer outra coisa não vira CSS', () => {
+  expect(colorOf('4')).toBe(CANVAS_COLORS['4']);
+  expect(colorOf('#ff00aa')).toBe('#ff00aa');
+  expect(colorOf('#abc')).toBe('#abc');
+  expect(colorOf('7')).toBeUndefined();
+  expect(colorOf('red; background: url(x)')).toBeUndefined();
+  expect(colorOf(undefined)).toBeUndefined();
+  expect(colorOf(4)).toBeUndefined();
+});
+
+test('setNodeRaw grava e remove a cor sem tocar nos outros campos do nó', () => {
+  const { nodes } = toFlow(parseCanvas(JSON.stringify({ nodes: [DOC.nodes[0]], edges: [] })));
+  const node = nodes[0];
+  if (!node) throw new Error('sem nó');
+
+  const blue = setNodeRaw(node, { color: '5' });
+  expect(blue.data.raw).toMatchObject({ id: 'a', text: '# Oi', color: '5', x: 10 });
+  expect(setNodeRaw(blue, { color: undefined }).data.raw).not.toHaveProperty('color');
+  // hex vindo do Obsidian sobrevive ao salvar sem ser tocado
+  const hex = parseCanvas(
+    JSON.stringify({ nodes: [{ ...DOC.nodes[0], color: '#123456' }], edges: [] }),
+  );
+  const flow = toFlow(hex);
+  expect(JSON.parse(fromFlow(hex, flow.nodes, flow.edges)).nodes[0].color).toBe('#123456');
 });

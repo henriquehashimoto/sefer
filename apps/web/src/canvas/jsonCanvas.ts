@@ -31,6 +31,13 @@ export const CANVAS_COLORS: Record<string, string> = {
 };
 
 // `editing` é só estado de interface (card recém-criado abre em edição): nunca vai para o arquivo.
+// Cor de nó ou aresta: "1" a "6" ou hex. Só isso vira CSS, porque o valor vem do arquivo.
+export function colorOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (Object.hasOwn(CANVAS_COLORS, value)) return CANVAS_COLORS[value];
+  return /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined;
+}
+
 export type FlowNode = Node<{ raw: CanvasNodeRaw; editing?: boolean }, 'text' | 'note' | 'other'>;
 export type FlowEdge = Edge<{ raw: CanvasEdgeRaw }>;
 
@@ -77,7 +84,15 @@ export function newEdge(
   };
 }
 
-// Atualiza campos da aresta; valor vazio ou undefined remove o campo do arquivo.
+// Valor vazio ou undefined remove o campo do arquivo.
+function patchRaw(raw: Record<string, unknown>, patch: Record<string, string | undefined>) {
+  for (const [key, value] of Object.entries(patch)) {
+    if (value) raw[key] = value;
+    else delete raw[key];
+  }
+}
+
+// Atualiza campos da aresta.
 export function setEdgeRaw(edge: FlowEdge, patch: { label?: string; color?: string }): FlowEdge {
   const raw: CanvasEdgeRaw = {
     id: edge.id,
@@ -85,11 +100,14 @@ export function setEdgeRaw(edge: FlowEdge, patch: { label?: string; color?: stri
     toNode: edge.target,
     ...edge.data?.raw,
   };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value) raw[key] = value;
-    else delete raw[key];
-  }
+  patchRaw(raw, patch);
   return { ...edge, data: { raw } };
+}
+
+export function setNodeRaw(node: FlowNode, patch: { color?: string }): FlowNode {
+  const raw = { ...node.data.raw };
+  patchRaw(raw, patch);
+  return { ...node, data: { ...node.data, raw } };
 }
 
 export function toFlow(doc: CanvasDoc): { nodes: FlowNode[]; edges: FlowEdge[] } {

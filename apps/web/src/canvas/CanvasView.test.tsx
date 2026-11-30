@@ -305,3 +305,35 @@ test('duplo clique dentro de um card não cria outro card', async () => {
   fireEvent.doubleClick(await screen.findByRole('button', { name: 'Card de texto' }));
   expect(document.querySelectorAll('.react-flow__node')).toHaveLength(1);
 });
+
+test('cor do card: escolher grava color, "Sem cor" remove, e vale para toda a seleção', async () => {
+  const user = userEvent.setup();
+  const puts = mockApi({
+    nodes: [
+      { id: 'a', type: 'text', text: 'A', x: 0, y: 0, width: 200, height: 80 },
+      { id: 'b', type: 'text', text: 'B', x: 300, y: 0, width: 200, height: 80 },
+    ],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('A');
+  expect(screen.queryByRole('button', { name: 'Cor 4' })).toBeNull(); // sem seleção, sem seletor
+
+  const [a, b] = [...document.querySelectorAll<HTMLElement>('.react-flow__node')];
+  if (!a || !b) throw new Error('sem cards');
+  fireEvent.click(a);
+  // O React Flow lê a tecla pressionada (não o flag do evento) para acumular a seleção.
+  await user.keyboard('{Control>}');
+  fireEvent.click(b);
+  await user.keyboard('{/Control}');
+  await user.click(await screen.findByRole('button', { name: 'Cor 4' }));
+
+  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+  const colors = (n: number) =>
+    JSON.parse(puts[n]?.content ?? '{}').nodes.map((x: { color?: string }) => x.color);
+  expect(colors(0)).toEqual(['4', '4']);
+  expect(a.querySelector<HTMLElement>('.h-full')?.style.borderColor).not.toBe('');
+
+  await user.click(screen.getByRole('button', { name: 'Sem cor' }));
+  await waitFor(() => expect(puts).toHaveLength(2), { timeout: 3000 });
+  expect(colors(1)).toEqual([undefined, undefined]);
+});

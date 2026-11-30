@@ -18,10 +18,11 @@ import { ApiError, fetchCanvas, type NoteSummary, saveCanvas } from '../api.ts';
 import { ConflictModal, type ConflictState } from '../components/ConflictModal.tsx';
 import { QuickSwitcher } from '../components/QuickSwitcher.tsx';
 import { type SaveStatus, STATUS_LABEL } from '../saveStatus.ts';
+import { ColorPicker } from './ColorPicker.tsx';
 import { NoteCard, OpenNoteContext, OtherCard, TextCard } from './cards.tsx';
 import {
-  CANVAS_COLORS,
   type CanvasDoc,
+  colorOf,
   type FlowEdge,
   type FlowNode,
   fromFlow,
@@ -30,6 +31,7 @@ import {
   newTextNode,
   parseCanvas,
   setEdgeRaw,
+  setNodeRaw,
   toFlow,
 } from './jsonCanvas.ts';
 import { useCanvasShortcuts } from './shortcuts.ts';
@@ -46,7 +48,7 @@ const SHORTCUTS: [string, string][] = [
 // Aparência derivada de `data.raw` (rótulo, cor): a fonte da verdade continua sendo o JSON Canvas.
 function withDisplay(e: FlowEdge): FlowEdge {
   const raw = e.data?.raw;
-  const color = CANVAS_COLORS[String(raw?.color ?? '')];
+  const color = colorOf(raw?.color);
   return {
     ...e,
     label: typeof raw?.label === 'string' ? raw.label : undefined,
@@ -165,6 +167,7 @@ function Board({
   }, [status]);
 
   const displayEdges = useMemo(() => edges.map(withDisplay), [edges]);
+  const selectedNodes = nodes.filter((n) => n.selected);
   const selectedEdge =
     edges.filter((e) => e.selected).length === 1 ? edges.find((e) => e.selected) : undefined;
 
@@ -293,24 +296,24 @@ function Board({
                 onChange={(e) => patchSelectedEdge({ label: e.target.value })}
                 className="w-32 bg-transparent text-xs text-fg outline-none"
               />
-              {Object.entries(CANVAS_COLORS).map(([key, hex]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-label={`Cor ${key}`}
-                  aria-pressed={selectedEdge.data?.raw.color === key}
-                  onClick={() => patchSelectedEdge({ color: key })}
-                  style={{ background: hex }}
-                  className="h-4 w-4 rounded-full border border-line aria-pressed:ring-2 aria-pressed:ring-accent"
-                />
-              ))}
-              <button
-                type="button"
-                onClick={() => patchSelectedEdge({ color: undefined })}
-                className="text-xs text-muted hover:text-fg"
-              >
-                Sem cor
-              </button>
+              <ColorPicker
+                value={selectedEdge.data?.raw.color}
+                onChange={(color) => patchSelectedEdge({ color })}
+              />
+            </div>
+          )}
+          {!selectedEdge && selectedNodes.length > 0 && (
+            <div className="flex items-center gap-2 rounded-md border border-line bg-bg-alt px-2 py-1">
+              <ColorPicker
+                value={
+                  selectedNodes.every((n) => n.data.raw.color === selectedNodes[0]?.data.raw.color)
+                    ? selectedNodes[0]?.data.raw.color
+                    : undefined
+                }
+                onChange={(color) =>
+                  setNodes((ns) => ns.map((n) => (n.selected ? setNodeRaw(n, { color }) : n)))
+                }
+              />
             </div>
           )}
           <button
