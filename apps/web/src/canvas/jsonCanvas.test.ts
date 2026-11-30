@@ -5,8 +5,10 @@ import {
   colorOf,
   fromFlow,
   newEdge,
+  newLinkedTextNode,
   newNoteNode,
   newTextNode,
+  oppositeSide,
   parseCanvas,
   setEdgeRaw,
   setNodeRaw,
@@ -201,4 +203,38 @@ test('cloneCards descarta a seta que tem só uma ponta entre os cards copiados',
   );
   expect(copy.nodes).toHaveLength(1);
   expect(copy.edges).toHaveLength(0);
+});
+
+test('oppositeSide devolve o lado oposto', () => {
+  expect(['top', 'right', 'bottom', 'left'].map(oppositeSide)).toEqual([
+    'bottom',
+    'left',
+    'top',
+    'right',
+  ]);
+});
+
+test('newLinkedTextNode põe a ponta da seta sob o ponteiro e liga pelos lados opostos', () => {
+  const at = { x: 500, y: 300 };
+  const right = newLinkedTextNode({ nodeId: 'src', side: 'right' }, at);
+  // saiu pela direita: o card novo tem o lado esquerdo no ponteiro, centrado na vertical
+  expect(right.node.position).toEqual({ x: 500, y: 250 });
+  expect(right.node.data.editing).toBe(true);
+  expect(right.node.data.raw).toMatchObject({ type: 'text', text: '', x: 500, y: 250 });
+  expect(right.edge).toMatchObject({ source: 'src', target: right.node.id });
+  expect(right.edge.data?.raw).toMatchObject({
+    fromNode: 'src',
+    toNode: right.node.id,
+    fromSide: 'right',
+    toSide: 'left',
+  });
+
+  const bottom = newLinkedTextNode({ nodeId: 'src', side: 'bottom' }, at);
+  expect(bottom.node.position).toEqual({ x: 380, y: 300 });
+  expect(bottom.edge.data?.raw.toSide).toBe('top');
+
+  const left = newLinkedTextNode({ nodeId: 'src', side: 'left' }, at);
+  expect(left.node.position).toEqual({ x: 260, y: 250 });
+  const top = newLinkedTextNode({ nodeId: 'src', side: 'top' }, at);
+  expect(top.node.position).toEqual({ x: 380, y: 200 });
 });

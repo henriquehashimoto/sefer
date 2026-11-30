@@ -58,8 +58,10 @@ function newNode(
   return { id: raw.id, type, position: at, ...size, data: { raw } };
 }
 
+const TEXT_SIZE = { width: 240, height: 100 };
+
 export const newTextNode = (at: { x: number; y: number }) =>
-  newNode('text', { type: 'text', text: '' }, at, { width: 240, height: 100 });
+  newNode('text', { type: 'text', text: '' }, at, TEXT_SIZE);
 
 export const newNoteNode = (file: string, at: { x: number; y: number }) =>
   newNode('note', { type: 'file', file }, at, { width: 300, height: 160 });
@@ -116,6 +118,39 @@ function patchRaw(raw: Record<string, unknown>, patch: Record<string, string | u
     if (value) raw[key] = value;
     else delete raw[key];
   }
+}
+
+const OPPOSITE: Record<string, string> = {
+  top: 'bottom',
+  right: 'left',
+  bottom: 'top',
+  left: 'right',
+};
+export const oppositeSide = (side: string) => OPPOSITE[side] ?? 'left';
+
+// Card de texto novo, em edição, ligado a `from` por uma seta que termina em `at`:
+// o encaixe do lado oposto ao de origem fica exatamente no ponteiro.
+export function newLinkedTextNode(
+  from: { nodeId: string; side: string },
+  at: { x: number; y: number },
+): { node: FlowNode; edge: FlowEdge } {
+  const toSide = oppositeSide(from.side);
+  const { width, height } = TEXT_SIZE;
+  const position = {
+    left: { x: at.x, y: at.y - height / 2 },
+    right: { x: at.x - width, y: at.y - height / 2 },
+    top: { x: at.x - width / 2, y: at.y },
+    bottom: { x: at.x - width / 2, y: at.y - height },
+  }[toSide] ?? { x: at.x, y: at.y };
+  const text = newTextNode(position);
+  const node = { ...text, data: { ...text.data, editing: true } };
+  const edge = newEdge({
+    source: from.nodeId,
+    target: node.id,
+    sourceHandle: from.side,
+    targetHandle: toSide,
+  });
+  return { node, edge };
 }
 
 // Atualiza campos da aresta.

@@ -4,6 +4,7 @@ import {
   type Connection,
   ConnectionMode,
   Controls,
+  type FinalConnectionState,
   MarkerType,
   ReactFlow,
   ReactFlowProvider,
@@ -29,6 +30,7 @@ import {
   type FlowNode,
   fromFlow,
   newEdge,
+  newLinkedTextNode,
   newNoteNode,
   newTextNode,
   parseCanvas,
@@ -216,6 +218,26 @@ function Board({
   const undo = () => restore(history.undo(now(), sameContent));
   const redo = () => restore(history.redo(now(), sameContent));
 
+  // Soltar a seta em área vazia cria um card de texto ali, já ligado à origem.
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+      if (state.isValid || state.toNode || !state.fromNode || !state.fromHandle?.id) return;
+      const pointer = 'changedTouches' in event ? event.changedTouches[0] : event;
+      if (!pointer) return;
+      const { node, edge } = newLinkedTextNode(
+        { nodeId: state.fromNode.id, side: state.fromHandle.id },
+        screenToFlowPosition({ x: pointer.clientX, y: pointer.clientY }),
+      );
+      record();
+      setNodes((ns) => [
+        ...ns.map((n) => (n.selected ? { ...n, selected: false } : n)),
+        { ...node, selected: true },
+      ]);
+      setEdges((es) => [...es.map((e) => (e.selected ? { ...e, selected: false } : e)), edge]);
+    },
+    [record, screenToFlowPosition, setNodes, setEdges],
+  );
+
   const onConnect = useCallback(
     (c: Connection) => {
       record();
@@ -365,6 +387,7 @@ function Board({
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          onConnectEnd={onConnectEnd}
           onNodeDragStart={record}
           onBeforeDelete={async (deleted) => {
             record();

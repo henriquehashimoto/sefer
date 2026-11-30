@@ -34,7 +34,7 @@ const savedCanvas = (page: Page, file: string) =>
     if (!res.ok()) return null;
     return JSON.parse(((await res.json()) as { content: string }).content) as {
       nodes: { type: string; text?: string; file?: string; x: number }[];
-      edges: { label?: string; color?: string }[];
+      edges: { label?: string; color?: string; fromSide?: string; toSide?: string }[];
     };
   });
 
@@ -181,4 +181,46 @@ test('canvas: Ctrl+Z devolve o card arrastado à posição anterior e Ctrl+Shift
   await expect.poll(xOf).toBe(x0);
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(xOf).toBe(moved);
+});
+
+test('canvas: soltar a seta no vazio cria um card ligado e em edição; Ctrl+Z desfaz os dois', async ({
+  page,
+}) => {
+  const name = `Seta solta ${Date.now()}`;
+  page.on('dialog', (d) => void d.accept(name));
+  await authenticate(page);
+  await page.getByRole('button', { name: 'Novo canvas' }).click();
+  await expect(page.getByTestId('canvas-board')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Novo card de texto' }).click();
+  await page.keyboard.press('Escape');
+  const source = page.locator('.react-flow__node').first();
+  const handle = await box(source.locator('.react-flow__handle-right'));
+  const from = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  const drop = { x: from.x + 320, y: from.y + 80 };
+  await drag(page, from, drop);
+
+  const created = page.locator('.react-flow__node').nth(1);
+  await expect(created.getByLabel('Editar texto do card')).toBeFocused();
+  // A ponta da seta (lado esquerdo do card novo) cai sob o ponteiro
+  const b = await box(created);
+  expect(Math.abs(b.x - drop.x)).toBeLessThan(4);
+  expect(Math.abs(b.y + b.height / 2 - drop.y)).toBeLessThan(4);
+
+  const file = `${name}.canvas`;
+  await expect
+    .poll(async () => {
+      const doc = await savedCanvas(page, file);
+      return doc && [doc.nodes.length, doc.edges[0]?.fromSide, doc.edges[0]?.toSide];
+    })
+    .toEqual([2, 'right', 'left']);
+
+  await page.keyboard.press('Escape'); // sai da edição
+  await page.keyboard.press('Control+z');
+  await expect
+    .poll(async () => {
+      const doc = await savedCanvas(page, file);
+      return doc && [doc.nodes.length, doc.edges.length];
+    })
+    .toEqual([1, 0]);
 });
