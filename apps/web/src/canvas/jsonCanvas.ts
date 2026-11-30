@@ -1,4 +1,11 @@
-import type { Connection, Edge, Node } from '@xyflow/react';
+import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react';
+
+export type Point = { x: number; y: number };
+export type Side = 'top' | 'right' | 'bottom' | 'left';
+
+export function isSide(value: unknown): value is Side {
+  return value === 'top' || value === 'right' || value === 'bottom' || value === 'left';
+}
 
 // JSON Canvas (jsoncanvas.org). Guardamos o nó/aresta original em `raw` para não perder
 // campos que o Sefer ainda não edita (cor, grupos, links, lados das setas, extras do Obsidian).
@@ -112,6 +119,29 @@ export function cloneCards(
   };
 }
 
+// Cópia dos cards centralizada em `center` (com um deslocamento opcional, ex.: colagens seguidas).
+export function cloneCardsCentered(
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  center: Point,
+  offset: Point = { x: 0, y: 0 },
+): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  if (!nodes.length) return { nodes: [], edges: [] };
+  const box = nodes.reduce(
+    (b, n) => ({
+      x0: Math.min(b.x0, n.position.x),
+      y0: Math.min(b.y0, n.position.y),
+      x1: Math.max(b.x1, n.position.x + (n.width ?? n.data.raw.width)),
+      y1: Math.max(b.y1, n.position.y + (n.height ?? n.data.raw.height)),
+    }),
+    { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity },
+  );
+  return cloneCards(nodes, edges, {
+    x: center.x - (box.x0 + box.x1) / 2 + offset.x,
+    y: center.y - (box.y0 + box.y1) / 2 + offset.y,
+  });
+}
+
 // Valor vazio ou undefined remove o campo do arquivo.
 function patchRaw(raw: Record<string, unknown>, patch: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries(patch)) {
@@ -120,29 +150,47 @@ function patchRaw(raw: Record<string, unknown>, patch: Record<string, string | u
   }
 }
 
-const OPPOSITE: Record<string, string> = {
+const OPPOSITE: Record<Side, Side> = {
   top: 'bottom',
   right: 'left',
   bottom: 'top',
   left: 'right',
 };
-export const oppositeSide = (side: string) => OPPOSITE[side] ?? 'left';
+export const oppositeSide = (side: Side): Side => OPPOSITE[side];
+
+// Extrai origem e ponto de tela quando uma seta é solta no vazio (mouse ou toque).
+// Devolve null se a seta ligou num card/encaixe existente ou não tem origem válida.
+export function connectionDropFrom(
+  event: MouseEvent | TouchEvent,
+  state: Pick<FinalConnectionState, 'isValid' | 'toNode' | 'fromNode' | 'fromHandle'>,
+): { nodeId: string; side: Side; client: Point } | null {
+  if (state.isValid || state.toNode || !state.fromNode || !isSide(state.fromHandle?.id)) {
+    return null;
+  }
+  const pointer = 'changedTouches' in event ? event.changedTouches[0] : event;
+  if (!pointer) return null;
+  return {
+    nodeId: state.fromNode.id,
+    side: state.fromHandle.id,
+    client: { x: pointer.clientX, y: pointer.clientY },
+  };
+}
 
 // Card de texto novo, em edição, ligado a `from` por uma seta que termina em `at`:
 // o encaixe do lado oposto ao de origem fica exatamente no ponteiro.
 export function newLinkedTextNode(
-  from: { nodeId: string; side: string },
-  at: { x: number; y: number },
+  from: { nodeId: string; side: Side },
+  at: Point,
 ): { node: FlowNode; edge: FlowEdge } {
   const toSide = oppositeSide(from.side);
   const { width, height } = TEXT_SIZE;
-  const position = {
+  const positions: Record<Side, Point> = {
     left: { x: at.x, y: at.y - height / 2 },
     right: { x: at.x - width, y: at.y - height / 2 },
     top: { x: at.x - width / 2, y: at.y },
     bottom: { x: at.x - width / 2, y: at.y - height },
-  }[toSide] ?? { x: at.x, y: at.y };
-  const text = newTextNode(position);
+  };
+  const text = newTextNode(positions[toSide]);
   const node = { ...text, data: { ...text.data, editing: true } };
   const edge = newEdge({
     source: from.nodeId,
@@ -185,8 +233,8 @@ export function toFlow(doc: CanvasDoc): { nodes: FlowNode[]; edges: FlowEdge[] }
       id: raw.id,
       source: raw.fromNode,
       target: raw.toNode,
-      sourceHandle: typeof raw.fromSide === 'string' ? raw.fromSide : 'right',
-      targetHandle: typeof raw.toSide === 'string' ? raw.toSide : 'left',
+      sourceHandle: isSide(raw.fromSide) ? raw.fromSide : 'right',
+      targetHandle: isSide(raw.toSide) ? raw.toSide : 'left',
       data: { raw },
     })),
   };

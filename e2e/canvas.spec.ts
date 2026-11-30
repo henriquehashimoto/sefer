@@ -88,13 +88,22 @@ test('canvas: criar, cards de texto e de nota, seta, persistir, abrir nota, reno
     { x: from.x + from.width / 2, y: from.y + from.height / 2 },
     { x: to.x + to.width / 2, y: to.y + to.height / 2 },
   );
+  // Soltar sobre um encaixe existente só liga os dois cards, sem criar um terceiro
+  await expect(board.locator('.react-flow__node')).toHaveCount(2);
   await expect(board.locator('.react-flow__edge')).toHaveCount(1);
   // Enquadra tudo e clica no meio da seta
   await board.getByRole('button', { name: 'fit view' }).click();
   const line = await box(board.locator('.react-flow__edge-path').first());
   await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2);
   await page.getByLabel('Rótulo da seta').fill('depois');
-  await page.getByRole('button', { name: 'Cor 4' }).click();
+  // Simula Safari (clicar num botão não dispara blur no input): mudar a cor separa os passos de desfazer
+  await page.getByRole('button', { name: 'Cor 4' }).dispatchEvent('click');
+  await page.getByLabel('Rótulo da seta').fill('depois!');
+  await board.locator('.react-flow__pane').click({ position: { x: 900, y: 620 } });
+  await page.keyboard.press('Control+z');
+  await expect(board.locator('.react-flow__edge-textwrapper')).toContainText(/^depois$/);
+  await page.keyboard.press('Control+z'); // desfaz a cor
+  await page.keyboard.press('Control+Shift+z'); // refaz a cor para seguir com rótulo "depois" e cor "4"
   await expect(board.locator('.react-flow__edge-textwrapper')).toContainText('depois');
 
   // Card de nota pelo seletor

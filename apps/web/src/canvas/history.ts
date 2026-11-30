@@ -4,7 +4,12 @@ export function createHistory<T>(limit = 100) {
   let future: T[] = [];
 
   // `same` descarta passos que não mudam nada (ex.: clique sem arrastar).
-  function step(from: T[], to: T[], current: T, same?: (a: T, b: T) => boolean): T | undefined {
+  function transition(
+    from: T[],
+    to: T[],
+    current: T,
+    same?: (a: T, b: T) => boolean,
+  ): T | undefined {
     let target = from.pop();
     while (target !== undefined && same?.(target, current)) target = from.pop();
     if (target === undefined) return undefined;
@@ -18,8 +23,8 @@ export function createHistory<T>(limit = 100) {
       if (past.length > limit) past.shift();
       future = [];
     },
-    undo: (current: T, same?: (a: T, b: T) => boolean) => step(past, future, current, same),
-    redo: (current: T, same?: (a: T, b: T) => boolean) => step(future, past, current, same),
+    undo: (current: T, same?: (a: T, b: T) => boolean) => transition(past, future, current, same),
+    redo: (current: T, same?: (a: T, b: T) => boolean) => transition(future, past, current, same),
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
     clear() {

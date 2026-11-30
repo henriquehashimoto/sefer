@@ -2,14 +2,18 @@ import { expect, test } from 'vitest';
 import {
   CANVAS_COLORS,
   cloneCards,
+  cloneCardsCentered,
   colorOf,
+  connectionDropFrom,
   fromFlow,
+  isSide,
   newEdge,
   newLinkedTextNode,
   newNoteNode,
   newTextNode,
   oppositeSide,
   parseCanvas,
+  type Side,
   setEdgeRaw,
   setNodeRaw,
   toFlow,
@@ -205,13 +209,68 @@ test('cloneCards descarta a seta que tem só uma ponta entre os cards copiados',
   expect(copy.edges).toHaveLength(0);
 });
 
-test('oppositeSide devolve o lado oposto', () => {
-  expect(['top', 'right', 'bottom', 'left'].map(oppositeSide)).toEqual([
-    'bottom',
-    'left',
-    'top',
-    'right',
-  ]);
+test('oppositeSide devolve o lado oposto e isSide valida os quatro lados', () => {
+  const sides: Side[] = ['top', 'right', 'bottom', 'left'];
+  expect(sides.map(oppositeSide)).toEqual(['bottom', 'left', 'top', 'right']);
+  expect(sides.every(isSide)).toBe(true);
+  expect(isSide('center')).toBe(false);
+  expect(isSide(undefined)).toBe(false);
+});
+
+test('cloneCardsCentered centraliza o conjunto no ponto dado e aceita deslocamento extra', () => {
+  const { nodes, edges } = toFlow(
+    parseCanvas(
+      JSON.stringify({
+        nodes: [
+          { id: 'a', type: 'text', text: 'A', x: 0, y: 0, width: 100, height: 60 },
+          { id: 'b', type: 'text', text: 'B', x: 200, y: 100, width: 100, height: 40 },
+        ],
+        edges: [{ id: 'e', fromNode: 'a', toNode: 'b' }],
+      }),
+    ),
+  );
+  // Caixa original: x=[0..300] (centro 150), y=[0..140] (centro 70)
+  const centered = cloneCardsCentered(nodes, edges, { x: 500, y: 400 });
+  expect(centered.nodes[0]?.position).toEqual({ x: 350, y: 330 });
+  expect(centered.nodes[1]?.position).toEqual({ x: 550, y: 430 });
+  expect(centered.edges).toHaveLength(1);
+
+  const staggered = cloneCardsCentered(nodes, edges, { x: 500, y: 400 }, { x: 24, y: 24 });
+  expect(staggered.nodes[0]?.position).toEqual({ x: 374, y: 354 });
+  expect(staggered.nodes[1]?.position).toEqual({ x: 574, y: 454 });
+});
+
+test('connectionDropFrom aceita mouse e toque no vazio e recusa encaixe/nó existente ou estado inválido', () => {
+  const baseState = {
+    isValid: false,
+    toNode: null,
+    fromNode: { id: 'src' } as never,
+    fromHandle: { id: 'right' } as never,
+  };
+  const mouse = new MouseEvent('mouseup', { clientX: 320, clientY: 180 });
+  expect(connectionDropFrom(mouse, baseState)).toEqual({
+    nodeId: 'src',
+    side: 'right',
+    client: { x: 320, y: 180 },
+  });
+
+  // Evento de toque (changedTouches)
+  const touch = { changedTouches: [{ clientX: 410, clientY: 220 }] } as unknown as TouchEvent;
+  expect(connectionDropFrom(touch, baseState)).toEqual({
+    nodeId: 'src',
+    side: 'right',
+    client: { x: 410, y: 220 },
+  });
+  const emptyTouch = { changedTouches: [] } as unknown as TouchEvent;
+  expect(connectionDropFrom(emptyTouch, baseState)).toBeNull();
+
+  // Soltar sobre um encaixe existente (isValid) ou sobre outro card (toNode) não cria card
+  expect(connectionDropFrom(mouse, { ...baseState, isValid: true })).toBeNull();
+  expect(connectionDropFrom(mouse, { ...baseState, toNode: { id: 'dst' } as never })).toBeNull();
+  expect(connectionDropFrom(mouse, { ...baseState, fromNode: null })).toBeNull();
+  expect(
+    connectionDropFrom(mouse, { ...baseState, fromHandle: { id: 'invalid' } as never }),
+  ).toBeNull();
 });
 
 test('newLinkedTextNode põe a ponta da seta sob o ponteiro e liga pelos lados opostos', () => {

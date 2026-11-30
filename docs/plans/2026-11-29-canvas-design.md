@@ -28,7 +28,7 @@ Objetivo: desenhar fluxos e mapas de ideias no Sefer, com cards ligados por seta
 - Se uma nota for renomeada enquanto um canvas que a usa está aberto, o canvas é recarregado; edições ainda no debounce nesse instante são descartadas pelo conflito.
 - O `ConflictModal` fala em "nota" também para canvas.
 - O histórico de desfazer/refazer (100 passos) vive só na tela aberta: é zerado ao recarregar, ao trocar de canvas e ao usar a versão do disco num conflito. Um gesto sem efeito no arquivo (como clicar num card) é pulado ao desfazer.
-- Copiar e colar usa uma área de transferência do próprio app, compartilhada entre canvases na mesma sessão, mas não a do sistema: não passa para outras abas nem para o Obsidian. Ctrl+C e Ctrl+V só agem no canvas com cards selecionados ou copiados; fora disso valem os do navegador.
+- Copiar e colar usa uma área de transferência do próprio app, compartilhada entre canvases na mesma sessão, mas não a do sistema: não passa para outras abas nem para o Obsidian. Ctrl+C só copia cards quando não há texto selecionado na página; Ctrl+V só age quando há cards copiados e desloca colagens seguidas no mesmo ponto para não empilhar. Fora disso valem os atalhos do navegador.
 - Os atalhos de uma tecla (`T`, `N`, `?`, `Esc`) ficam desligados enquanto há um campo de texto em foco ou qualquer diálogo aberto.
 - O estado do salvamento (Salvo, Não salvo, Salvando…, Conflito, Erro ao salvar) fica no cabeçalho. Depois de um erro, o canvas só regrava ao editar de novo ou ao clicar em "Tentar de novo"; selecionar e dar zoom não regravam.
 - A interação de arrastar e ligar só é coberta pelo Playwright (`e2e/canvas.spec.ts`); o jsdom não calcula a posição dos encaixes.

@@ -13,19 +13,20 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { FileText, Keyboard, Redo2, Type, Undo2 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, fetchCanvas, type NoteSummary, saveCanvas } from '../api.ts';
-import { ConflictModal, type ConflictState } from '../components/ConflictModal.tsx';
+import { fetchCanvas, type NoteSummary } from '../api.ts';
+import { ConflictModal } from '../components/ConflictModal.tsx';
 import { QuickSwitcher } from '../components/QuickSwitcher.tsx';
-import { type SaveStatus, STATUS_LABEL } from '../saveStatus.ts';
-import { ColorPicker } from './ColorPicker.tsx';
+import { STATUS_LABEL } from '../saveStatus.ts';
+import { CanvasToolbar } from './CanvasToolbar.tsx';
 import { NoteCard, OpenNoteContext, OtherCard, RecordContext, TextCard } from './cards.tsx';
 import { createHistory } from './history.ts';
 import {
   type CanvasDoc,
   cloneCards,
+  cloneCardsCentered,
   colorOf,
+  connectionDropFrom,
   type FlowEdge,
   type FlowNode,
   fromFlow,
@@ -33,25 +34,17 @@ import {
   newLinkedTextNode,
   newNoteNode,
   newTextNode,
+  type Point,
   parseCanvas,
   setEdgeRaw,
   setNodeRaw,
   toFlow,
 } from './jsonCanvas.ts';
 import { useCanvasShortcuts } from './shortcuts.ts';
+import { useCanvasAutosave } from './useCanvasAutosave.ts';
 
 const NODE_TYPES = { text: TextCard, note: NoteCard, other: OtherCard };
-const SAVE_DELAY_MS = 600;
-const SHORTCUTS: [string, string][] = [
-  ['T', 'Novo card de texto'],
-  ['N', 'Adicionar nota'],
-  ['Esc', 'Limpar a seleção'],
-  ['Ctrl+Z', 'Desfazer'],
-  ['Ctrl+Shift+Z', 'Refazer'],
-  ['Ctrl+D', 'Duplicar a seleção'],
-  ['Ctrl+C / Ctrl+V', 'Copiar e colar cards'],
-  ['?', 'Mostrar ou esconder esta lista'],
-];
+const COPY_OFFSET = 24;
 
 // Aparência derivada de `data.raw` (rótulo, cor): a fonte da verdade continua sendo o JSON Canvas.
 function withDisplay(e: FlowEdge): FlowEdge {
@@ -65,12 +58,18 @@ function withDisplay(e: FlowEdge): FlowEdge {
   };
 }
 
+function deselectAll<T extends { selected?: boolean }>(items: T[]): T[] {
+  return items.map((item) => (item.selected ? { ...item, selected: false } : item));
+}
+
 type Loaded = { doc: CanvasDoc; hash: string };
-type Point = { x: number; y: number };
 type Snapshot = { nodes: FlowNode[]; edges: FlowEdge[] };
+type Clipboard = Snapshot & {
+  lastPaste: { path: string; x: number; y: number; count: number } | null;
+};
 
 // Área de transferência do canvas: vale entre canvases na mesma sessão (não usa a do sistema).
-let clipboard: Snapshot | null = null;
+let clipboard: Clipboard | null = null;
 
 function Header({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -98,15 +97,26 @@ function Board({
   initial: Loaded;
   notes: NoteSummary[];
 }) {
-  const start = toFlow(initial.doc);
+  const start = useMemo(() => toFlow(initial.doc), [initial.doc]);
+  const initialContent = useMemo(
+    () => fromFlow(initial.doc, start.nodes, start.edges),
+    [initial.doc, start],
+  );
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(start.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(start.edges);
-  const [conflict, setConflict] = useState<ConflictState | null>(null);
-  const [status, setStatus] = useState<SaveStatus>('saved');
   const [picking, setPicking] = useState(false);
   const [help, setHelp] = useState(false);
   const { screenToFlowPosition } = useReactFlow();
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  const { status, conflict, serialize, retry, keepLocal, resetToDisk } = useCanvasAutosave({
+    path,
+    initialDoc: initial.doc,
+    initialHash: initial.hash,
+    initialContent,
+    nodes,
+    edges,
+  });
 
   // Desfazer/refazer: cada gesto guarda o estado de antes (`record`); restaurar grava pelo autosave.
   const nodesRef = useRef(nodes);
@@ -120,122 +130,42 @@ function Board({
     [history],
   );
 
-  const docRef = useRef(initial.doc);
-  const baseHashRef = useRef(initial.hash);
-  // Último conteúdo gravado (ou carregado): evita salvar por seleção/zoom.
-  const savedRef = useRef(fromFlow(initial.doc, start.nodes, start.edges));
-  const conflictRef = useRef(false);
-  const pendingRef = useRef<string | null>(null);
-
-  const write = useCallback(
-    async (content: string) => {
-      if (conflictRef.current) return;
-      pendingRef.current = null;
-      setStatus('saving');
-      try {
-        const res = await saveCanvas(path, content, baseHashRef.current);
-        baseHashRef.current = res.hash;
-        savedRef.current = content;
-        // Se editou durante o PUT, ainda há o que gravar.
-        setStatus(pendingRef.current ? 'dirty' : 'saved');
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          conflictRef.current = true;
-          setStatus('conflict');
-          setConflict({
-            path,
-            localContent: content,
-            diskContent: String(err.body.currentContent ?? ''),
-            diskHash: String(err.body.currentHash ?? ''),
-          });
-        } else {
-          setStatus('error');
-        }
-      }
-    },
-    [path],
-  );
-
-  // Fila: um PUT por vez, cada um com o hash devolvido pelo anterior (senão vira falso conflito).
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
-  const save = useCallback(
-    (content: string) => {
-      queueRef.current = queueRef.current.then(() => write(content));
-      return queueRef.current;
-    },
-    [write],
-  );
-
-  // Depender do texto (e não de nodes/edges) faz selecionar e dar zoom não rearmar o autosave
-  // nem apagar um "Erro ao salvar".
-  const content = useMemo(() => fromFlow(docRef.current, nodes, edges), [nodes, edges]);
-  useEffect(() => {
-    if (content === savedRef.current) {
-      // Voltou ao que está gravado (ex.: desfez antes do debounce, ou depois de um erro).
-      pendingRef.current = null;
-      setStatus((s) => (s === 'dirty' || s === 'error' ? 'saved' : s));
-      return;
-    }
-    pendingRef.current = content;
-    setStatus((s) => (s === 'conflict' || s === 'saving' ? s : 'dirty'));
-    const timer = setTimeout(() => void save(content), SAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [content, save]);
-
-  // Ao sair do canvas, grava na hora o que ainda estava no debounce.
-  useEffect(
-    () => () => {
-      if (pendingRef.current) void save(pendingRef.current);
-    },
-    [save],
-  );
-
-  // Sair da página com algo não gravado pede confirmação.
-  useEffect(() => {
-    if (status === 'saved') return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [status]);
-
   const displayEdges = useMemo(() => edges.map(withDisplay), [edges]);
   const selectedNodes = nodes.filter((n) => n.selected);
   const selectedEdge =
     edges.filter((e) => e.selected).length === 1 ? edges.find((e) => e.selected) : undefined;
 
-  const now = () => snapshotOf(nodesRef.current, edgesRef.current);
+  const labelEditRef = useRef<string | null>(null);
+  const currentSnapshot = () => snapshotOf(nodesRef.current, edgesRef.current);
   const record = useCallback(() => {
     history.push(snapshotOf(nodesRef.current, edgesRef.current));
     syncHistory();
   }, [history, syncHistory]);
 
   const sameContent = (a: Snapshot, b: Snapshot) =>
-    fromFlow(docRef.current, a.nodes, a.edges) === fromFlow(docRef.current, b.nodes, b.edges);
+    serialize(a.nodes, a.edges) === serialize(b.nodes, b.edges);
   function restore(to: Snapshot | undefined) {
+    labelEditRef.current = null;
     syncHistory();
     if (!to) return;
-    setNodes(to.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)));
-    setEdges(to.edges.map((e) => (e.selected ? { ...e, selected: false } : e)));
+    setNodes(deselectAll(to.nodes));
+    setEdges(deselectAll(to.edges));
   }
-  const undo = () => restore(history.undo(now(), sameContent));
-  const redo = () => restore(history.redo(now(), sameContent));
+  const undo = () => restore(history.undo(currentSnapshot(), sameContent));
+  const redo = () => restore(history.redo(currentSnapshot(), sameContent));
 
   // Soltar a seta em área vazia cria um card de texto ali, já ligado à origem.
   const onConnectEnd = useCallback(
     (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
-      if (state.isValid || state.toNode || !state.fromNode || !state.fromHandle?.id) return;
-      const pointer = 'changedTouches' in event ? event.changedTouches[0] : event;
-      if (!pointer) return;
+      const drop = connectionDropFrom(event, state);
+      if (!drop) return;
       const { node, edge } = newLinkedTextNode(
-        { nodeId: state.fromNode.id, side: state.fromHandle.id },
-        screenToFlowPosition({ x: pointer.clientX, y: pointer.clientY }),
+        { nodeId: drop.nodeId, side: drop.side },
+        screenToFlowPosition(drop.client),
       );
       record();
-      setNodes((ns) => [
-        ...ns.map((n) => (n.selected ? { ...n, selected: false } : n)),
-        { ...node, selected: true },
-      ]);
-      setEdges((es) => [...es.map((e) => (e.selected ? { ...e, selected: false } : e)), edge]);
+      setNodes((ns) => [...deselectAll(ns), { ...node, selected: true }]);
+      setEdges((es) => [...deselectAll(es), edge]);
     },
     [record, screenToFlowPosition, setNodes, setEdges],
   );
@@ -249,12 +179,15 @@ function Board({
   );
 
   // Digitar o rótulo é um passo só: o primeiro caractere grava, os seguintes não.
-  const labelEditRef = useRef<string | null>(null);
+  // Mudar a cor zera o agrupamento (no Safari, clicar num botão não dispara blur no input).
   function patchSelectedEdge(patch: { label?: string; color?: string }) {
     if ('label' in patch) {
       if (labelEditRef.current !== selectedEdge?.id) record();
       labelEditRef.current = selectedEdge?.id ?? null;
-    } else record();
+    } else {
+      labelEditRef.current = null;
+      record();
+    }
     setEdges((es) => es.map((e) => (e.selected ? setEdgeRaw(e, patch) : e)));
   }
 
@@ -266,11 +199,12 @@ function Board({
   }
 
   // Sem `point` (posição na tela), o card vai para o centro da área visível.
-  function addCard(make: (at: { x: number; y: number }) => FlowNode, point?: Point) {
+  function addCard(make: (at: Point) => FlowNode, point?: Point) {
     const center = point ? screenToFlowPosition(point) : visibleCenter();
     const card = make({ x: center.x - 120, y: center.y - 50 });
     record();
-    setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...card, selected: true }]);
+    setNodes((ns) => [...deselectAll(ns), { ...card, selected: true }]);
+    setEdges(deselectAll);
   }
 
   const addTextCard = (point?: Point) =>
@@ -282,53 +216,44 @@ function Board({
   // As cópias entram selecionadas, no lugar da seleção anterior.
   function insertCopies(copy: Snapshot) {
     record();
-    setNodes((ns) => [
-      ...ns.map((n) => (n.selected ? { ...n, selected: false } : n)),
-      ...copy.nodes,
-    ]);
-    setEdges((es) => [
-      ...es.map((e) => (e.selected ? { ...e, selected: false } : e)),
-      ...copy.edges,
-    ]);
+    setNodes((ns) => [...deselectAll(ns), ...copy.nodes]);
+    setEdges((es) => [...deselectAll(es), ...copy.edges]);
   }
   const pickedCards = () => nodesRef.current.filter((n) => n.selected);
 
   function duplicate() {
     const picked = pickedCards();
     if (!picked.length) return false;
-    insertCopies(cloneCards(picked, edgesRef.current, { x: 24, y: 24 }));
+    insertCopies(cloneCards(picked, edgesRef.current, { x: COPY_OFFSET, y: COPY_OFFSET }));
   }
 
   function copy() {
+    // Se há texto selecionado na página, deixa o navegador copiar o texto.
+    if (window.getSelection()?.toString()) return false;
     const picked = pickedCards();
     if (!picked.length) return false;
-    clipboard = { nodes: picked, edges: edgesRef.current };
+    const ids = new Set(picked.map((n) => n.id));
+    const internalEdges = edgesRef.current.filter((e) => ids.has(e.source) && ids.has(e.target));
+    clipboard = { nodes: picked, edges: internalEdges, lastPaste: null };
   }
 
   function paste() {
     if (!clipboard) return false;
-    const { nodes: from, edges: between } = clipboard;
-    const box = from.reduce(
-      (b, n) => ({
-        x0: Math.min(b.x0, n.position.x),
-        y0: Math.min(b.y0, n.position.y),
-        x1: Math.max(b.x1, n.position.x + (n.width ?? n.data.raw.width)),
-        y1: Math.max(b.y1, n.position.y + (n.height ?? n.data.raw.height)),
-      }),
-      { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity },
-    );
     const center = visibleCenter();
+    const cx = Math.round(center.x);
+    const cy = Math.round(center.y);
+    const prev = clipboard.lastPaste;
+    const step = prev && prev.path === path && prev.x === cx && prev.y === cy ? prev.count : 0;
+    clipboard.lastPaste = { path, x: cx, y: cy, count: step + 1 };
+    const stagger = step * COPY_OFFSET;
     insertCopies(
-      cloneCards(from, between, {
-        x: center.x - (box.x0 + box.x1) / 2,
-        y: center.y - (box.y0 + box.y1) / 2,
-      }),
+      cloneCardsCentered(clipboard.nodes, clipboard.edges, center, { x: stagger, y: stagger }),
     );
   }
 
   function clearSelection() {
-    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
-    setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)));
+    setNodes(deselectAll);
+    setEdges(deselectAll);
   }
 
   useCanvasShortcuts({
@@ -346,15 +271,10 @@ function Board({
 
   function loadDisk(doc: CanvasDoc, hash: string) {
     const flow = toFlow(doc);
-    docRef.current = doc;
-    baseHashRef.current = hash;
-    savedRef.current = fromFlow(doc, flow.nodes, flow.edges);
-    pendingRef.current = null;
+    resetToDisk(doc, hash, fromFlow(doc, flow.nodes, flow.edges));
     setNodes(flow.nodes);
     setEdges(flow.edges);
-    conflictRef.current = false;
-    setConflict(null);
-    setStatus('saved');
+    labelEditRef.current = null;
     history.clear();
     syncHistory();
   }
@@ -374,7 +294,7 @@ function Board({
         {status === 'error' && (
           <button
             type="button"
-            onClick={() => void save(content)}
+            onClick={retry}
             className="rounded-md border border-line px-2 py-0.5 text-xs hover:bg-hover"
           >
             Tentar de novo
@@ -412,106 +332,26 @@ function Board({
           <Background />
           <Controls showInteractive={false} />
         </ReactFlow>
-        <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => addTextCard()}
-            title="Novo card de texto (T)"
-            className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
-          >
-            <Type size={14} />
-            Novo card de texto
-          </button>
-          <button
-            type="button"
-            onClick={() => setPicking(true)}
-            title="Adicionar nota (N)"
-            className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
-          >
-            <FileText size={14} />
-            Adicionar nota
-          </button>
-          {selectedEdge && (
-            <div className="flex items-center gap-2 rounded-md border border-line bg-bg-alt px-2 py-1">
-              <input
-                aria-label="Rótulo da seta"
-                placeholder="Rótulo"
-                value={String(selectedEdge.data?.raw.label ?? '')}
-                onChange={(e) => patchSelectedEdge({ label: e.target.value })}
-                onBlur={() => {
-                  labelEditRef.current = null;
-                }}
-                className="w-32 bg-transparent text-xs text-fg outline-none"
-              />
-              <ColorPicker
-                value={selectedEdge.data?.raw.color}
-                onChange={(color) => patchSelectedEdge({ color })}
-              />
-            </div>
-          )}
-          {!selectedEdge && selectedNodes.length > 0 && (
-            <div className="flex items-center gap-2 rounded-md border border-line bg-bg-alt px-2 py-1">
-              <ColorPicker
-                value={
-                  selectedNodes.every((n) => n.data.raw.color === selectedNodes[0]?.data.raw.color)
-                    ? selectedNodes[0]?.data.raw.color
-                    : undefined
-                }
-                onChange={(color) => {
-                  record();
-                  setNodes((ns) => ns.map((n) => (n.selected ? setNodeRaw(n, { color }) : n)));
-                }}
-              />
-            </div>
-          )}
-          <button
-            type="button"
-            aria-label="Desfazer"
-            title="Desfazer (Ctrl+Z)"
-            disabled={!canHistory.undo}
-            onClick={undo}
-            className="rounded-md border border-line bg-bg-alt p-1.5 text-fg hover:bg-hover disabled:opacity-40"
-          >
-            <Undo2 size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label="Refazer"
-            title="Refazer (Ctrl+Shift+Z)"
-            disabled={!canHistory.redo}
-            onClick={redo}
-            className="rounded-md border border-line bg-bg-alt p-1.5 text-fg hover:bg-hover disabled:opacity-40"
-          >
-            <Redo2 size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label="Atalhos de teclado"
-            aria-expanded={help}
-            title="Atalhos (?)"
-            onClick={() => setHelp((v) => !v)}
-            className="rounded-md border border-line bg-bg-alt p-1.5 text-fg hover:bg-hover"
-          >
-            <Keyboard size={14} />
-          </button>
-        </div>
-        {help && (
-          <section
-            aria-label="Atalhos do canvas"
-            className="absolute top-14 left-3 z-10 rounded-md border border-line bg-bg-alt p-3 text-xs text-fg shadow-lg"
-          >
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-              {SHORTCUTS.map(([key, label]) => (
-                <div key={key} className="contents">
-                  <dt>
-                    <kbd className="rounded border border-line px-1.5 py-0.5">{key}</kbd>
-                  </dt>
-                  <dd>{label}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        )}
+        <CanvasToolbar
+          selectedEdge={selectedEdge}
+          selectedNodes={selectedNodes}
+          canUndo={canHistory.undo}
+          canRedo={canHistory.redo}
+          help={help}
+          onAddText={() => addTextCard()}
+          onPickNote={() => setPicking(true)}
+          onPatchEdge={patchSelectedEdge}
+          onEdgeLabelBlur={() => {
+            labelEditRef.current = null;
+          }}
+          onColorNodes={(color) => {
+            record();
+            setNodes((ns) => ns.map((n) => (n.selected ? setNodeRaw(n, { color }) : n)));
+          }}
+          onUndo={undo}
+          onRedo={redo}
+          onToggleHelp={() => setHelp((v) => !v)}
+        />
         <QuickSwitcher
           open={picking}
           notes={notes}
@@ -521,12 +361,7 @@ function Board({
         {conflict && (
           <ConflictModal
             conflict={conflict}
-            onKeepLocal={() => {
-              baseHashRef.current = conflict.diskHash;
-              conflictRef.current = false;
-              setConflict(null);
-              void save(conflict.localContent);
-            }}
+            onKeepLocal={keepLocal}
             onUseDisk={() => loadDisk(parseCanvas(conflict.diskContent), conflict.diskHash)}
           />
         )}

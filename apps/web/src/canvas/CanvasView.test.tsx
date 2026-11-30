@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CanvasView } from './CanvasView.tsx';
@@ -20,8 +20,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mockApi(initial: object, putStatus = 200, notes: Record<string, string> = {}) {
@@ -525,4 +527,105 @@ test('estado do salvamento: selecionar depois de um erro não apaga o erro nem r
 
   await user.keyboard(undoKeys); // volta ao conteúdo que está gravado
   await waitFor(() => expect(statusText()).toBe('Salvo'));
+});
+
+test('estado do salvamento com timers falsos cobre os quatro estados e o aviso de saída', async () => {
+  vi.useFakeTimers();
+  const deferred: ((res: Response) => void)[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') {
+        return Promise.resolve(
+          Response.json({ path: 'a.canvas', content: '{}', hash: 'h0', mtimeMs: 1 }),
+        );
+      }
+      return new Promise<Response>((resolve) => {
+        deferred.push(resolve);
+      });
+    }),
+  );
+
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(statusText()).toBe('Salvo');
+
+  fireEvent.keyDown(window, { key: 't' });
+  expect(statusText()).toBe('Não salvo');
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(599);
+  });
+  expect(statusText()).toBe('Não salvo');
+  expect(deferred).toHaveLength(0);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(statusText()).toBe('Salvando…');
+  expect(deferred).toHaveLength(1);
+  const unloadDuringSave = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unloadDuringSave);
+  expect(unloadDuringSave.defaultPrevented).toBe(true);
+
+  await act(async () => {
+    deferred[0]?.(Response.json({ error: 'boom' }, { status: 500 }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(statusText()).toBe('Erro ao salvar');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(statusText()).toBe('Salvando…');
+  expect(deferred).toHaveLength(2);
+
+  await act(async () => {
+    deferred[1]?.(Response.json({ path: 'a.canvas', hash: 'h1', mtimeMs: 2 }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(statusText()).toBe('Salvo');
+});
+
+test('Ctrl+C com texto selecionado na página não engole a cópia nativa do navegador', async () => {
+  mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Texto copiável', x: 0, y: 0, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('Texto copiável');
+  fireEvent.click(document.querySelector('.react-flow__node') as HTMLElement);
+
+  vi.spyOn(window, 'getSelection').mockReturnValue({
+    toString: () => 'copiável',
+  } as Selection);
+
+  const event = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+});
+
+test('colagens seguidas no mesmo ponto deslocam cada cópia em 24 px para não empilhar', async () => {
+  const user = userEvent.setup();
+  const puts = mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Original', x: 40, y: 40, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('Original');
+  fireEvent.click(document.querySelector('.react-flow__node') as HTMLElement);
+
+  await user.keyboard(key('c'));
+  await user.keyboard(key('v'));
+  await user.keyboard(key('v'));
+
+  await waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(1), { timeout: 3000 });
+  const doc = JSON.parse(puts.at(-1)?.content ?? '{}');
+  expect(doc.nodes).toHaveLength(3);
+  expect(doc.nodes[2].x - doc.nodes[1].x).toBe(24);
+  expect(doc.nodes[2].y - doc.nodes[1].y).toBe(24);
 });
