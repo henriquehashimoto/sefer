@@ -54,6 +54,7 @@ test('canvas: criar, cards de texto e de nota, seta, persistir, abrir nota, reno
 
   // Dois cards de texto: o primeiro é arrastado para a esquerda antes de criar o segundo
   await page.getByRole('button', { name: 'Novo card de texto' }).click();
+  await page.keyboard.press('Escape'); // o card novo nasce em edição; o arrasto precisa do corpo livre
   const first = page.locator('.react-flow__node').first();
   const start = await box(first);
   await drag(
@@ -68,7 +69,6 @@ test('canvas: criar, cards de texto e de nota, seta, persistir, abrir nota, reno
 
   await page.getByRole('button', { name: 'Novo card de texto' }).click();
   const second = page.locator('.react-flow__node').nth(1);
-  await second.getByRole('button', { name: 'Card de texto' }).dblclick();
   await second.getByLabel('Editar texto do card').fill('Decisão');
   await board.locator('.react-flow__pane').click({ position: { x: 900, y: 620 } });
 
@@ -136,4 +136,22 @@ test('canvas: criar, cards de texto e de nota, seta, persistir, abrir nota, reno
   await page.getByRole('button', { name: 'Excluir Fluxo renomeado' }).click({ force: true });
   await expect(page.getByRole('button', { name: 'Fluxo renomeado', exact: true })).toHaveCount(0);
   expect(await savedCanvas(page, 'Fluxo renomeado.canvas')).toBeNull();
+});
+
+test('canvas: duplo clique no fundo cria um card em edição sob o ponteiro', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept(`Duplo clique ${Date.now()}`));
+  await authenticate(page);
+  await page.getByRole('button', { name: 'Novo canvas' }).click();
+  const board = page.getByTestId('canvas-board');
+  await expect(board).toBeVisible();
+
+  const pane = await box(board.locator('.react-flow__pane'));
+  const at = { x: pane.x + 300, y: pane.y + 200 };
+  await page.mouse.dblclick(at.x, at.y);
+
+  const card = page.locator('.react-flow__node').first();
+  await expect(card.getByLabel('Editar texto do card')).toBeFocused();
+  const b = await box(card);
+  expect(Math.abs(b.x + b.width / 2 - at.x)).toBeLessThan(4);
+  expect(Math.abs(b.y + b.height / 2 - at.y)).toBeLessThan(4);
 });

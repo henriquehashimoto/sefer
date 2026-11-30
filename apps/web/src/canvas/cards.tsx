@@ -23,7 +23,7 @@ const CARD = 'h-full w-full overflow-auto rounded-lg border border-line bg-bg-al
 
 export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
   const { updateNodeData } = useReactFlow();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(Boolean(data.editing));
   const text = data.raw.text ?? '';
 
   return (
@@ -40,7 +40,7 @@ export function TextCard({ id, data, selected }: NodeProps<FlowNode>) {
             if (e.key === 'Escape') e.currentTarget.blur();
           }}
           onBlur={(e) => {
-            updateNodeData(id, { raw: { ...data.raw, text: e.target.value } });
+            updateNodeData(id, { raw: { ...data.raw, text: e.target.value }, editing: false });
             setEditing(false);
           }}
           className="nodrag nowheel h-full w-full resize-none bg-transparent text-sm text-fg outline-none"

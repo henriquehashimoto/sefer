@@ -30,7 +30,8 @@ export const CANVAS_COLORS: Record<string, string> = {
   '6': '#a882ff',
 };
 
-export type FlowNode = Node<{ raw: CanvasNodeRaw }, 'text' | 'note' | 'other'>;
+// `editing` é só estado de interface (card recém-criado abre em edição): nunca vai para o arquivo.
+export type FlowNode = Node<{ raw: CanvasNodeRaw; editing?: boolean }, 'text' | 'note' | 'other'>;
 export type FlowEdge = Edge<{ raw: CanvasEdgeRaw }>;
 
 export function parseCanvas(content: string): CanvasDoc {

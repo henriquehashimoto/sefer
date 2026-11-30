@@ -67,12 +67,8 @@ test('carrega o canvas, cria um card de texto, edita e salva com o baseHash ante
   expect(puts).toHaveLength(0); // abrir não grava
 
   await user.click(screen.getByRole('button', { name: 'Novo card de texto' }));
-  const cards = await screen.findAllByRole('button', { name: 'Card de texto' });
-  const created = cards.at(-1);
-  if (!created) throw new Error('card não criado');
-  // fireEvent: o d3-drag do React Flow quebra com mousedown sintético do user-event no jsdom.
-  fireEvent.doubleClick(created);
-  const box = screen.getByLabelText('Editar texto do card');
+  // O card novo já nasce em edição.
+  const box = await screen.findByLabelText('Editar texto do card');
   fireEvent.change(box, { target: { value: 'Olá **mundo**' } });
   fireEvent.blur(box);
 
@@ -180,9 +176,10 @@ test('atalhos: T cria card, N abre o seletor, Esc limpa a seleção e ? lista os
   await screen.findByRole('button', { name: 'Novo card de texto' });
 
   await user.keyboard('t');
-  expect(await screen.findAllByRole('button', { name: 'Card de texto' })).toHaveLength(1);
+  expect(await screen.findByLabelText('Editar texto do card')).toBeTruthy();
   expect(document.querySelector('.react-flow__node.selected')).not.toBeNull();
-  await user.keyboard('{Escape}');
+  await user.keyboard('{Escape}'); // sai da edição
+  await user.keyboard('{Escape}'); // limpa a seleção
   expect(document.querySelector('.react-flow__node.selected')).toBeNull();
 
   await user.keyboard('?');
@@ -272,4 +269,39 @@ test('estado do salvamento: conflito mostra "Conflito"', async () => {
   await user.click(await screen.findByRole('button', { name: 'Novo card de texto' }));
   await screen.findByRole('dialog', {}, { timeout: 3000 });
   expect(statusText()).toBe('Conflito');
+});
+
+test('duplo clique no fundo cria um card sob o ponteiro, editando, sem gravar o estado de edição', async () => {
+  const puts = mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Existente', x: 0, y: 0, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  await screen.findByText('Existente');
+  const pane = document.querySelector('.react-flow__pane');
+  if (!pane) throw new Error('sem painel');
+
+  fireEvent.doubleClick(pane, { clientX: 600, clientY: 400 });
+  const box = await screen.findByLabelText('Editar texto do card');
+  expect(document.activeElement).toBe(box);
+  expect(document.querySelectorAll('.react-flow__node')).toHaveLength(2);
+  const created = [...document.querySelectorAll<HTMLElement>('.react-flow__node')].at(-1);
+  // Card de 240×100 centrado no ponteiro (jsdom: zoom 1, sem deslocamento).
+  expect(created?.style.transform).toBe('translate(480px, 350px)');
+
+  fireEvent.change(box, { target: { value: 'Novo' } });
+  fireEvent.blur(box);
+  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+  const nodes = JSON.parse(puts[0]?.content ?? '{}').nodes;
+  expect(nodes[1]).toMatchObject({ type: 'text', text: 'Novo' });
+  expect(nodes[1]).not.toHaveProperty('editing');
+  expect(nodes[1]).not.toHaveProperty('data');
+});
+
+test('duplo clique dentro de um card não cria outro card', async () => {
+  mockApi({
+    nodes: [{ id: 'n1', type: 'text', text: 'Existente', x: 0, y: 0, width: 200, height: 80 }],
+  });
+  render(<CanvasView path="a.canvas" notes={[]} onOpenNote={vi.fn()} />);
+  fireEvent.doubleClick(await screen.findByRole('button', { name: 'Card de texto' }));
+  expect(document.querySelectorAll('.react-flow__node')).toHaveLength(1);
 });

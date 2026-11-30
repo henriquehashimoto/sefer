@@ -56,6 +56,7 @@ function withDisplay(e: FlowEdge): FlowEdge {
 }
 
 type Loaded = { doc: CanvasDoc; hash: string };
+type Point = { x: number; y: number };
 
 function Header({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -176,14 +177,21 @@ function Board({
     setEdges((es) => es.map((e) => (e.selected ? setEdgeRaw(e, patch) : e)));
   }
 
-  function addCard(make: (at: { x: number; y: number }) => FlowNode) {
+  // Sem `point` (posição na tela), o card vai para o centro da área visível.
+  function addCard(make: (at: { x: number; y: number }) => FlowNode, point?: Point) {
     const rect = wrapRef.current?.getBoundingClientRect();
-    const center = rect
-      ? screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
-      : { x: 0, y: 0 };
+    const target =
+      point ?? (rect && { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    const center = target ? screenToFlowPosition(target) : { x: 0, y: 0 };
     const card = make({ x: center.x - 120, y: center.y - 50 });
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...card, selected: true }]);
   }
+
+  const addTextCard = (point?: Point) =>
+    addCard((at) => {
+      const card = newTextNode(at);
+      return { ...card, data: { ...card.data, editing: true } };
+    }, point);
 
   function clearSelection() {
     setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
@@ -191,7 +199,7 @@ function Board({
   }
 
   useCanvasShortcuts({
-    t: () => addCard(newTextNode),
+    t: () => addTextCard(),
     n: () => setPicking(true),
     '?': () => setHelp((v) => !v),
     escape: () => (help ? setHelp(false) : clearSelection()),
@@ -242,9 +250,16 @@ function Board({
           onConnect={onConnect}
           // O pan do React Flow cancela o mousedown, então clicar no fundo não tira o foco sozinho.
           onPaneClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+          // Duplo clique no fundo cria um card (em vez de dar zoom).
+          zoomOnDoubleClick={false}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).classList.contains('react-flow__pane'))
+              addTextCard({ x: e.clientX, y: e.clientY });
+          }}
           connectionMode={ConnectionMode.Loose}
           deleteKeyCode={['Backspace', 'Delete']}
-          fitView
+          // Canvas vazio não enquadra: senão o primeiro card criado move a vista debaixo do ponteiro.
+          fitView={initial.doc.nodes.length > 0}
           proOptions={{ hideAttribution: true }}
         >
           <Background />
@@ -253,7 +268,7 @@ function Board({
         <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
           <button
             type="button"
-            onClick={() => addCard(newTextNode)}
+            onClick={() => addTextCard()}
             title="Novo card de texto (T)"
             className="flex items-center gap-1.5 rounded-md border border-line bg-bg-alt px-2.5 py-1.5 text-xs text-fg hover:bg-hover"
           >
